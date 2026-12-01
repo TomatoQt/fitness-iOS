@@ -1,0 +1,21 @@
+# Local / runtime data (never push)
+data/
+*.db
+*.sqlite
+*.sqlite3
+
+# SwiftPM / Xcode build
+.build/
+DerivedData/
+*.xcuserstate
+xcuserdata/
+.swiftpm/xcode/xcuserdata/
+
+# macOS
+.DS_Store
+
+# Misc
+*.swp
+*~
+.env
+*.log
