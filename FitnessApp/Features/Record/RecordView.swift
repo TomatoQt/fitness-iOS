@@ -30,20 +30,51 @@ struct RecordView: View {
 
     private var dateISO: String { DateISO.string(selectedDate) }
     private var isBodyweight: Bool { bwRatio > 0 }
+    private let repPresets = [5, 8, 10, 12]
+    private let setPresets = [4, 5]
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
+            List {
+                Section {
                     dateBar
-                    planQuickFill
-                    exerciseSection
-                    tipSection
-                    setsEditor
-                    dayList
+                        .recordFormRow()
                 }
-                .padding()
+                if !planItems.isEmpty {
+                    Section {
+                        planQuickFill
+                            .recordFormRow()
+                    }
+                }
+                Section {
+                    exerciseSection
+                        .recordFormRow()
+                }
+                if !lastTip.isEmpty || !overloadTip.isEmpty {
+                    Section {
+                        tipSection
+                            .recordFormRow()
+                    }
+                }
+                Section {
+                    setsEditor
+                        .recordFormRow()
+                }
+                Section {
+                    dayHeader
+                        .recordFormRow()
+                    ForEach(dayRecords) { record in
+                        dayRecordRow(record)
+                            .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                                Button("删除", role: .destructive) {
+                                    deleteSaved(record.id)
+                                }
+                            }
+                    }
+                }
             }
+            .listStyle(.plain)
+            .scrollDismissesKeyboard(.immediately)
             .navigationTitle("记录训练")
             .sheet(isPresented: $showCalendar) {
                 CalendarSheet(
@@ -86,6 +117,7 @@ struct RecordView: View {
             Button {
                 selectedDate = Calendar.current.date(byAdding: .day, value: -1, to: selectedDate)!
             } label: { Image(systemName: "chevron.left") }
+                .buttonStyle(.plain)
             Button {
                 showCalendar = true
             } label: {
@@ -93,39 +125,38 @@ struct RecordView: View {
                     .font(.headline.monospacedDigit())
                     .frame(minWidth: 110)
             }
+            .buttonStyle(.plain)
             Button {
                 selectedDate = Calendar.current.date(byAdding: .day, value: 1, to: selectedDate)!
             } label: { Image(systemName: "chevron.right") }
+                .buttonStyle(.plain)
             Spacer()
             Button("今天") { selectedDate = Date() }
                 .buttonStyle(.bordered)
         }
     }
 
-    @ViewBuilder
     private var planQuickFill: some View {
-        if !planItems.isEmpty {
-            VStack(alignment: .leading, spacing: 8) {
-                Text(planName.isEmpty ? "今日计划" : "今日计划 · \(planName)")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack {
-                        ForEach(Array(planItems.enumerated()), id: \.offset) { _, item in
-                            Button {
-                                fillFromPlan(item)
-                            } label: {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(item.exercise).font(.caption.weight(.semibold))
-                                    Text(item.describe()).font(.caption2).foregroundStyle(.secondary)
-                                }
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 8)
-                                .background(AppConstants.categoryColors[item.category]?.opacity(0.15) ?? Color.gray.opacity(0.12))
-                                .clipShape(RoundedRectangle(cornerRadius: 8))
+        VStack(alignment: .leading, spacing: 8) {
+            Text(planName.isEmpty ? "今日计划" : "今日计划 · \(planName)")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.secondary)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack {
+                    ForEach(Array(planItems.enumerated()), id: \.offset) { _, item in
+                        Button {
+                            fillFromPlan(item)
+                        } label: {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(item.exercise).font(.caption.weight(.semibold))
+                                Text(item.describe()).font(.caption2).foregroundStyle(.secondary)
                             }
-                            .buttonStyle(.plain)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 8)
+                            .background(AppConstants.categoryColors[item.category]?.opacity(0.15) ?? Color.gray.opacity(0.12))
+                            .clipShape(RoundedRectangle(cornerRadius: 8))
                         }
+                        .buttonStyle(.plain)
                     }
                 }
             }
@@ -134,18 +165,16 @@ struct RecordView: View {
 
     private var exerciseSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack {
+            HStack(spacing: 8) {
                 Picker("动作", selection: $exerciseName) {
                     ForEach(exercises, id: \.0) { item in
                         Text(item.0).tag(item.0)
                     }
                 }
+                .layoutPriority(1)
                 .onChange(of: exerciseName) { _, _ in onExerciseChanged() }
-
-                Picker("部位", selection: $category) {
-                    ForEach(categories, id: \.self) { Text($0).tag($0) }
-                }
-                .frame(maxWidth: 120)
+                categoryBadge(category)
+                    .fixedSize()
             }
             TextField("备注", text: $note)
                 .textFieldStyle(.roundedBorder)
@@ -173,7 +202,20 @@ struct RecordView: View {
 
     private var setsEditor: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("每组数据").font(.headline)
+            HStack(spacing: 12) {
+                Text("每组数据").font(.headline)
+                Spacer(minLength: 8)
+                if editingID != nil {
+                    Button("删除", role: .destructive) {
+                        if let editingID { deleteSaved(editingID) }
+                    }
+                    .font(.subheadline)
+                    .buttonStyle(.borderless)
+                    Button("取消编辑") { resetForm() }
+                        .font(.subheadline)
+                        .buttonStyle(.borderless)
+                }
+            }
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 8) {
                     Text(isBodyweight ? "附加重量" : "重量")
@@ -188,54 +230,32 @@ struct RecordView: View {
                     .buttonStyle(.bordered)
                     Spacer(minLength: 0)
                 }
-                HStack(spacing: 8) {
-                    Text("次数")
-                    TextField("次", text: $repsText)
-                        .keyboardType(.numberPad)
-                        .textFieldStyle(.roundedBorder)
-                        .frame(width: 48)
-                    Text("组数")
-                    TextField("组", text: $countText)
-                        .keyboardType(.numberPad)
-                        .textFieldStyle(.roundedBorder)
-                        .frame(width: 40)
-                    Spacer(minLength: 0)
-                    Button("添加") { addSets() }
-                        .buttonStyle(.borderedProminent)
-                }
+                quickCountRow(title: "次数", text: $repsText, presets: repPresets)
+                quickCountRow(title: "组数", text: $countText, presets: setPresets)
             }
             .font(.subheadline)
 
-            ForEach(Array(sets.enumerated()), id: \.offset) { index, set in
+            ForEach(groupSets(sets), id: \.entry) { group in
                 HStack {
-                    Text("第 \(index + 1) 组")
+                    Text("\(describeWeight(group.weight, bodyweight: isBodyweight)) × \(group.reps) × \(group.count)组")
                     Spacer()
-                    Text(describeWeight(set.weight, bodyweight: isBodyweight))
-                    Text("× \(set.reps)")
-                    let load = isBodyweight
-                        ? max(0, (bodyWeightToday ?? 0) * bwRatio + set.weight)
-                        : set.weight
-                    Text("负荷 \(formatWeight((load * 10).rounded() / 10))")
+                    Text("负荷 \(formatWeight(setLoad(group.weight)))")
                         .foregroundStyle(.secondary)
                     Button(role: .destructive) {
-                        sets.remove(at: index)
+                        removeOneSet(group.entry)
                     } label: {
                         Image(systemName: "trash")
                     }
+                    .buttonStyle(.borderless)
                 }
                 .font(.subheadline)
             }
 
-            HStack {
-                if editingID != nil {
-                    Button("取消编辑") { resetForm() }
-                }
-                Spacer()
-                if let editingID {
-                    Button("删除", role: .destructive) { deleteCurrent(editingID) }
-                }
+            HStack(spacing: 8) {
+                Button("添加") { addSets() }
+                    .buttonStyle(EqualActionButtonStyle(prominent: false))
                 Button(editingID == nil ? "保存" : "更新") { save() }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(EqualActionButtonStyle(prominent: true))
             }
         }
         .padding()
@@ -243,53 +263,101 @@ struct RecordView: View {
         .clipShape(RoundedRectangle(cornerRadius: 12))
     }
 
-    private var dayList: some View {
-        VStack(alignment: .leading, spacing: 8) {
+    private var dayHeader: some View {
+        VStack(alignment: .leading, spacing: 4) {
             Text("当日记录").font(.headline)
             if dayRecords.isEmpty {
                 Text("当天还没有训练记录").foregroundStyle(.secondary)
             } else {
-                let volume = dayRecords.reduce(0) { $0 + $1.volume }
+                let volume = dayRecords.reduce(0.0) { $0 + $1.volume }
                 let setsCount = dayRecords.reduce(0) { $0 + $1.setCount }
                 Text("共 \(dayRecords.count) 个动作 · \(setsCount) 组 · 容量 \(formatWeight((volume * 10).rounded() / 10)) kg")
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                ForEach(dayRecords) { record in
-                    Button {
-                        loadForEdit(record.id)
-                    } label: {
-                        VStack(alignment: .leading, spacing: 4) {
-                            HStack {
-                                Text(record.exercise).font(.subheadline.weight(.semibold))
-                                Text(record.category)
-                                    .font(.caption2)
-                                    .padding(.horizontal, 6)
-                                    .padding(.vertical, 2)
-                                    .background(AppConstants.categoryColors[record.category]?.opacity(0.2) ?? .gray.opacity(0.15))
-                                    .clipShape(Capsule())
-                                Spacer()
-                                Text("\(record.setCount)组 · 最大\(formatWeight(record.maxWeight))kg")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
-                            Text(record.summary())
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                        .padding(.vertical, 4)
-                    }
-                    .buttonStyle(.plain)
-                    .contextMenu {
-                        Button("编辑") { loadForEdit(record.id) }
-                        Button("删除", role: .destructive) {
-                            try? model.database.deleteRecord(record.id)
-                            if editingID == record.id { resetForm() }
-                            model.bumpRefresh("已删除记录")
-                        }
-                    }
-                }
             }
         }
+    }
+
+    private func dayRecordRow(_ record: Record) -> some View {
+        Button {
+            loadForEdit(record.id)
+        } label: {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack {
+                    Text(record.exercise).font(.subheadline.weight(.semibold))
+                    categoryBadge(record.category)
+                    Spacer()
+                    Text("\(record.setCount)组 · 最大\(formatWeight(record.maxWeight))kg")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Text(record.summary())
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.vertical, 4)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .buttonStyle(.plain)
+        .contextMenu {
+            Button("编辑") { loadForEdit(record.id) }
+            Button("删除", role: .destructive) { deleteSaved(record.id) }
+        }
+    }
+
+    private func categoryBadge(_ name: String) -> some View {
+        Text(name)
+            .font(.caption2)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
+            .background(AppConstants.categoryColors[name]?.opacity(0.2) ?? Color.gray.opacity(0.15))
+            .clipShape(Capsule())
+    }
+
+    private func quickCountRow(title: String, text: Binding<String>, presets: [Int]) -> some View {
+        HStack(spacing: 6) {
+            Text(title)
+                .frame(width: 32, alignment: .leading)
+            TextField(title == "次数" ? "次" : "组", text: text)
+                .keyboardType(.numberPad)
+                .textFieldStyle(.roundedBorder)
+                .frame(width: 48)
+            stepButton(systemName: "minus") { adjust(text, by: -1) }
+            ForEach(presets, id: \.self) { value in
+                let selected = Int(text.wrappedValue) == value
+                Button("\(value)") { text.wrappedValue = String(value) }
+                    .font(.caption.weight(.semibold))
+                    .frame(maxWidth: .infinity)
+                    .frame(minHeight: 32)
+                    .background(selected ? Color.accentColor.opacity(0.2) : Color(.tertiarySystemFill))
+                    .foregroundStyle(selected ? Color.accentColor : Color.primary)
+                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                    .buttonStyle(.plain)
+            }
+            stepButton(systemName: "plus") { adjust(text, by: 1) }
+        }
+    }
+
+    private func stepButton(systemName: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: systemName)
+                .frame(width: 28, height: 32)
+                .background(Color(.tertiarySystemFill))
+                .clipShape(RoundedRectangle(cornerRadius: 8))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func adjust(_ text: Binding<String>, by delta: Int) {
+        let current = Int(text.wrappedValue) ?? 1
+        text.wrappedValue = String(max(1, current + delta))
+    }
+
+    private func setLoad(_ weight: Double) -> Double {
+        let load = isBodyweight
+            ? max(0, (bodyWeightToday ?? 0) * bwRatio + weight)
+            : weight
+        return (load * 10).rounded() / 10
     }
 
     // MARK: - Logic
@@ -364,6 +432,7 @@ struct RecordView: View {
     }
 
     private func fillFromPlan(_ item: PlanItem) {
+        editingID = nil
         exerciseName = item.exercise
         category = item.category.isEmpty
             ? ((try? model.database.exerciseCategory(item.exercise)) ?? "其他")
@@ -386,22 +455,66 @@ struct RecordView: View {
         for _ in 0..<count {
             sets.append(SetEntry(reps: reps, weight: weight))
         }
+        sets = expandSetGroups(groupSets(sets))
+        persist(resetAfter: false)
     }
 
     private func save() {
+        persist(resetAfter: true)
+    }
+
+    private func removeOneSet(_ entry: SetEntry) {
+        guard let index = sets.lastIndex(of: entry) else { return }
+        sets.remove(at: index)
+    }
+
+    private func persist(resetAfter: Bool) {
         do {
+            let today = (try? model.database.getRecords(start: dateISO, end: dateISO)) ?? dayRecords
+            let sameDay = today
+                .filter { $0.exercise == exerciseName && $0.id != editingID }
+                .sorted { $0.id < $1.id }
+            let combined: [SetEntry]
+            let survivor: Int?
+            if editingID == nil {
+                combined = expandSetGroups(groupSets(sameDay.flatMap(\.sets) + sets))
+                survivor = sameDay.first?.id
+            } else {
+                combined = expandSetGroups(groupSets(sets + sameDay.flatMap(\.sets)))
+                survivor = editingID
+            }
+            let preserved = today.first { $0.id == survivor }?.note
+                ?? sameDay.first { !$0.note.isEmpty }?.note
+                ?? ""
+            let noteToSave = note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? preserved : note
             let id = try model.database.saveRecord(
                 dateISO,
                 exercise: exerciseName,
-                sets: sets,
-                note: note,
-                category: category,
-                recordId: editingID
+                sets: combined,
+                note: noteToSave,
+                category: nil,
+                recordId: survivor
             )
-            let saved = try model.database.getRecord(id)!
+            for extra in sameDay where extra.id != id {
+                try model.database.deleteRecord(extra.id)
+            }
+            guard let saved = try model.database.getRecord(id) else {
+                throw GymBoyError.message("保存后未能读回记录")
+            }
             let history = try model.database.getRecords(exercise: exerciseName)
             let hits = newRecords(record: saved, history: history)
-            resetForm()
+            if resetAfter {
+                resetForm()
+            } else {
+                editingID = id
+                sets = saved.sets
+                note = saved.note
+                if let match = exercises.first(where: { $0.0 == exerciseName }) {
+                    category = match.1
+                    bwRatio = match.2
+                }
+                updateLastRecord()
+            }
             model.bumpRefresh("已保存 \(saved.exercise)")
             if !hits.isEmpty {
                 prHits = hits
@@ -412,10 +525,10 @@ struct RecordView: View {
         }
     }
 
-    private func deleteCurrent(_ id: Int) {
+    private func deleteSaved(_ id: Int) {
         do {
             try model.database.deleteRecord(id)
-            resetForm()
+            if editingID == id { resetForm() }
             model.bumpRefresh("已删除记录")
         } catch {
             present("删除失败", error.localizedDescription)
@@ -453,6 +566,28 @@ struct RecordView: View {
         alertTitle = title
         alertMessage = message
         showAlert = true
+    }
+}
+
+private struct EqualActionButtonStyle: ButtonStyle {
+    var prominent: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.body.weight(.semibold))
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .background(prominent ? Color.accentColor : Color(.tertiarySystemFill))
+            .foregroundStyle(prominent ? Color.white : Color.primary)
+            .clipShape(RoundedRectangle(cornerRadius: 10))
+            .opacity(configuration.isPressed ? 0.75 : 1)
+    }
+}
+
+private extension View {
+    func recordFormRow() -> some View {
+        listRowSeparator(.hidden)
+            .listRowBackground(Color.clear)
+            .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
     }
 }
 

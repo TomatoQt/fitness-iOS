@@ -63,6 +63,7 @@ struct ExerciseManagerView: View {
                 }
             }
         }
+        .scrollDismissesKeyboard(.immediately)
         .navigationTitle("管理动作")
         .alert(alertTitle, isPresented: $showAlert) {
             Button("好", role: .cancel) {}

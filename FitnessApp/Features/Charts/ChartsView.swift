@@ -31,6 +31,8 @@ struct ChartsView: View {
     @State private var adherenceName = ""
     @State private var bodyPoints: [(Date, Double, Double?)] = []
     @State private var tip = ""
+    @State private var guideDate: Date?
+    @State private var selectedTrendIndex: Int?
 
     var body: some View {
         NavigationStack {
@@ -111,7 +113,8 @@ struct ChartsView: View {
                     y: .value(metricLabel, point.1),
                     series: .value("系列", "实测")
                 )
-                .symbol(Circle().strokeBorder(lineWidth: 1.5))
+                .foregroundStyle(by: .value("系列", "实测"))
+                .symbol(Circle())
                 .symbolSize(36)
             }
             ForEach(Array(fitted.enumerated()), id: \.offset) { _, point in
@@ -120,7 +123,38 @@ struct ChartsView: View {
                     y: .value(metricLabel, point.1),
                     series: .value("系列", "趋势")
                 )
+                .foregroundStyle(by: .value("系列", "趋势"))
                 .lineStyle(StrokeStyle(lineWidth: 2, dash: [6, 4]))
+            }
+            if let guideDate {
+                RuleMark(x: .value("日期", guideDate))
+                    .foregroundStyle(Color.secondary)
+                    .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 3]))
+            }
+            if let selectedTrendIndex,
+               trendDates.indices.contains(selectedTrendIndex),
+               trendValues.indices.contains(selectedTrendIndex) {
+                let date = trendDates[selectedTrendIndex]
+                let value = trendValues[selectedTrendIndex]
+                PointMark(
+                    x: .value("日期", date),
+                    y: .value(metricLabel, value)
+                )
+                .foregroundStyle(Color.accentColor)
+                .symbolSize(36)
+                .annotation(
+                    position: .top,
+                    overflowResolution: AnnotationOverflowResolution(x: .fit(to: .chart), y: .fit(to: .plot))
+                ) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(DateISO.string(date))
+                            .font(.caption2.monospacedDigit())
+                        Text("\(metricLabel) \(formatTrendValue(value))")
+                            .font(.caption.weight(.semibold))
+                    }
+                    .padding(6)
+                    .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 6))
+                }
             }
         }
         .chartForegroundStyleScale([
@@ -128,6 +162,82 @@ struct ChartsView: View {
             "趋势": Color.orange,
         ])
         .frame(height: 260)
+        .chartOverlay { proxy in
+            GeometryReader { geometry in
+                Rectangle()
+                    .fill(.clear)
+                    .contentShape(Rectangle())
+                    .gesture(trendScrubGesture(proxy: proxy, geometry: geometry))
+            }
+        }
+    }
+
+    private func trendScrubGesture(proxy: ChartProxy, geometry: GeometryProxy) -> some Gesture {
+        LongPressGesture(minimumDuration: 0.35)
+            .sequenced(before: DragGesture(minimumDistance: 0))
+            .onChanged { value in
+                guard case .second(true, let drag?) = value else { return }
+                updateTrendGuide(at: drag.location, proxy: proxy, geometry: geometry)
+            }
+            .onEnded { _ in
+                guideDate = nil
+                selectedTrendIndex = nil
+            }
+    }
+
+    private func updateTrendGuide(at location: CGPoint, proxy: ChartProxy, geometry: GeometryProxy) {
+        guard let anchor = proxy.plotFrame else { return }
+        let frame = geometry[anchor]
+        let x = location.x - frame.origin.x
+        guard x >= 0, x <= frame.size.width,
+              let date: Date = proxy.value(atX: x, as: Date.self) else {
+            guideDate = nil
+            selectedTrendIndex = nil
+            return
+        }
+        let bounds = trendDates.reduce(into: (min: date, max: date)) { range, point in
+            range.min = min(range.min, point)
+            range.max = max(range.max, point)
+        }
+        guideDate = min(max(date, bounds.min), bounds.max)
+        guard trendDates.count == trendValues.count, !trendDates.isEmpty else {
+            selectedTrendIndex = nil
+            return
+        }
+        var bestIndex = 0
+        var bestDistance = CGFloat.greatestFiniteMagnitude
+        for index in trendDates.indices {
+            guard let pointX = proxy.position(forX: trendDates[index]) else { continue }
+            let distance = abs(pointX - x)
+            if distance < bestDistance {
+                bestDistance = distance
+                bestIndex = index
+            }
+        }
+        let threshold = trendSnapThreshold(around: bestIndex, proxy: proxy)
+        selectedTrendIndex = bestDistance <= threshold ? bestIndex : nil
+    }
+
+    private func trendSnapThreshold(around index: Int, proxy: ChartProxy) -> CGFloat {
+        guard trendDates.indices.contains(index),
+              let x = proxy.position(forX: trendDates[index]) else { return 16 }
+        var gaps: [CGFloat] = []
+        if index > 0, let previous = proxy.position(forX: trendDates[index - 1]) {
+            gaps.append(abs(x - previous))
+        }
+        if index + 1 < trendDates.count, let next = proxy.position(forX: trendDates[index + 1]) {
+            gaps.append(abs(next - x))
+        }
+        return max(16, (gaps.min() ?? 32) / 2)
+    }
+
+    private func formatTrendValue(_ value: Double) -> String {
+        switch metric {
+        case .totalReps, .setCount:
+            return "\(Int(value.rounded()))\(metric.unit)"
+        default:
+            return "\(formatWeight((value * 10).rounded() / 10))\(metric.unit)"
+        }
     }
 
     private var weeklyChart: some View {
@@ -251,6 +361,8 @@ struct ChartsView: View {
 
     private func draw() {
         tip = ""
+        guideDate = nil
+        selectedTrendIndex = nil
         switch kind {
         case .trend:
             let records = filteredRecords(exerciseOnly: true)

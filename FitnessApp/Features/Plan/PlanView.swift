@@ -94,6 +94,7 @@ struct PlanView: View {
                     }
                 }
             }
+            .scrollDismissesKeyboard(.immediately)
             .navigationTitle("训练计划")
             .sheet(isPresented: $showDayEditor) {
                 PlanDayEditor(
@@ -293,8 +294,18 @@ struct PlanDayEditor: View {
                 Section("\(weekdays[weekday]) 动作") {
                     ForEach(Array(items.enumerated()), id: \.offset) { index, item in
                         HStack {
-                            VStack(alignment: .leading) {
-                                Text(item.exercise)
+                            VStack(alignment: .leading, spacing: 2) {
+                                HStack(spacing: 6) {
+                                    Text(item.exercise)
+                                    if !item.category.isEmpty {
+                                        Text(item.category)
+                                            .font(.caption2)
+                                            .padding(.horizontal, 6)
+                                            .padding(.vertical, 2)
+                                            .background(AppConstants.categoryColors[item.category]?.opacity(0.2) ?? Color.gray.opacity(0.15))
+                                            .clipShape(Capsule())
+                                    }
+                                }
                                 Text(item.describe()).font(.caption).foregroundStyle(.secondary)
                             }
                             Spacer()
@@ -331,6 +342,7 @@ struct PlanDayEditor: View {
                     Button("复制到其他工作日…", action: onCopyToWeekdays)
                 }
             }
+            .scrollDismissesKeyboard(.immediately)
             .environment(\.editMode, .constant(.active))
             .navigationTitle("编辑日程")
             .toolbar {

@@ -30,6 +30,39 @@ public struct SetEntry: Hashable, Codable, Sendable {
     }
 }
 
+/// 同一重量、同一次数的连续训练组合。顺序按第一次出现，相同组合只累加组数。
+public struct SetGroup: Hashable, Sendable {
+    public var reps: Int
+    public var weight: Double
+    public var count: Int
+
+    public init(reps: Int, weight: Double, count: Int) {
+        self.reps = reps
+        self.weight = weight
+        self.count = count
+    }
+
+    public var entry: SetEntry { SetEntry(reps: reps, weight: weight) }
+}
+
+public func groupSets(_ sets: [SetEntry]) -> [SetGroup] {
+    var order: [SetEntry] = []
+    var counts: [SetEntry: Int] = [:]
+    for set in sets {
+        if counts[set] == nil {
+            order.append(set)
+        }
+        counts[set, default: 0] += 1
+    }
+    return order.map { SetGroup(reps: $0.reps, weight: $0.weight, count: counts[$0] ?? 0) }
+}
+
+public func expandSetGroups(_ groups: [SetGroup]) -> [SetEntry] {
+    groups.flatMap { group in
+        Array(repeating: group.entry, count: max(0, group.count))
+    }
+}
+
 public struct PlanItem: Hashable, Sendable {
     public var exercise: String
     public var sets: Int

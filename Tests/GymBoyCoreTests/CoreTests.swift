@@ -657,3 +657,37 @@ final class ExportTests: XCTestCase {
         XCTAssertEqual(profile["height_cm"] as? Double, 176)
     }
 }
+
+final class SetGroupingTests: XCTestCase {
+    func testGroupSetsSumsSameWeightAndRepsInFirstSeenOrder() {
+        let grouped = groupSets([
+            SetEntry(reps: 8, weight: 60),
+            SetEntry(reps: 8, weight: 60),
+            SetEntry(reps: 5, weight: 70),
+            SetEntry(reps: 8, weight: 60),
+        ])
+        XCTAssertEqual(grouped, [
+            SetGroup(reps: 8, weight: 60, count: 3),
+            SetGroup(reps: 5, weight: 70, count: 1),
+        ])
+        XCTAssertEqual(expandSetGroups(grouped), [
+            SetEntry(reps: 8, weight: 60),
+            SetEntry(reps: 8, weight: 60),
+            SetEntry(reps: 8, weight: 60),
+            SetEntry(reps: 5, weight: 70),
+        ])
+    }
+
+    func testGroupSetsKeepsDifferentWeightOrRepsSeparate() {
+        let grouped = groupSets([
+            SetEntry(reps: 8, weight: 60),
+            SetEntry(reps: 12, weight: 60),
+            SetEntry(reps: 8, weight: 62.5),
+        ])
+        XCTAssertEqual(grouped, [
+            SetGroup(reps: 8, weight: 60, count: 1),
+            SetGroup(reps: 12, weight: 60, count: 1),
+            SetGroup(reps: 8, weight: 62.5, count: 1),
+        ])
+    }
+}

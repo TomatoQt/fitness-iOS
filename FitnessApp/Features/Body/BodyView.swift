@@ -64,6 +64,7 @@ struct BodyView: View {
                     }
                 }
             }
+            .scrollDismissesKeyboard(.immediately)
             .navigationTitle("身体数据")
             .alert(alertTitle, isPresented: $showAlert) {
                 Button("好", role: .cancel) {}
