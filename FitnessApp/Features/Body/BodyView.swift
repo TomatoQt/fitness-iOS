@@ -15,23 +15,41 @@ struct BodyView: View {
     var body: some View {
         NavigationStack {
             List {
-                Section("身高") {
-                    HStack {
-                        TextField("身高 (cm)", text: $heightText)
-                            .keyboardType(.decimalPad)
-                        Button("保存") { saveHeight() }
-                            .buttonStyle(.borderedProminent)
+                Section {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("身高")
+                            .font(.subheadline.weight(.semibold))
+                        HStack(spacing: 10) {
+                            TextField("身高 (cm)", text: $heightText)
+                                .keyboardType(.decimalPad)
+                                .padding(.horizontal, 12)
+                                .frame(minHeight: 44)
+                                .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            Button("保存") { saveHeight() }
+                                .buttonStyle(AppFilledButtonStyle(prominent: true, expands: false))
+                        }
                     }
+                    .surfaceCard()
+                    .plainListCard()
                 }
 
-                Section("每日体重") {
-                    DatePicker("日期", selection: $date, displayedComponents: .date)
-                    HStack {
-                        TextField("体重 (kg)", text: $weightText)
-                            .keyboardType(.decimalPad)
-                        Button("保存 / 更新") { saveWeight() }
-                            .buttonStyle(.borderedProminent)
+                Section {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("每日体重")
+                            .font(.subheadline.weight(.semibold))
+                        DatePicker("日期", selection: $date, displayedComponents: .date)
+                        HStack(spacing: 10) {
+                            TextField("体重 (kg)", text: $weightText)
+                                .keyboardType(.decimalPad)
+                                .padding(.horizontal, 12)
+                                .frame(minHeight: 44)
+                                .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            Button("保存 / 更新") { saveWeight() }
+                                .buttonStyle(AppFilledButtonStyle(prominent: true, expands: false))
+                        }
                     }
+                    .surfaceCard()
+                    .plainListCard()
                 }
 
                 Section("体重记录") {
@@ -64,6 +82,9 @@ struct BodyView: View {
                     }
                 }
             }
+            .listStyle(.insetGrouped)
+            .scrollContentBackground(.hidden)
+            .background(Color(.systemGroupedBackground))
             .scrollDismissesKeyboard(.immediately)
             .navigationTitle("身体数据")
             .alert(alertTitle, isPresented: $showAlert) {

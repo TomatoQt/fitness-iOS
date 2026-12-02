@@ -119,7 +119,7 @@ struct RecordView: View {
     }
 
     private var dateBar: some View {
-        HStack {
+        HStack(spacing: 0) {
             Button {
                 selectedDate = Calendar.current.date(byAdding: .day, value: -1, to: selectedDate)!
             } label: {
@@ -128,12 +128,13 @@ struct RecordView: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .accessibilityLabel("前一天")
             Button {
                 showCalendar = true
             } label: {
                 Text(dateISO)
                     .font(.headline.monospacedDigit())
-                    .frame(minWidth: 110)
+                    .frame(maxWidth: .infinity)
             }
             .buttonStyle(.plain)
             Button {
@@ -144,10 +145,16 @@ struct RecordView: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            Spacer()
+            .accessibilityLabel("后一天")
             Button("今天") { selectedDate = Date() }
-                .buttonStyle(.bordered)
+                .font(.subheadline.weight(.semibold))
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .background(Color.accentColor.opacity(0.15), in: Capsule())
+                .padding(.trailing, 6)
+                .buttonStyle(.plain)
         }
+        .background(Color(.tertiarySystemFill), in: Capsule())
     }
 
     private var planQuickFill: some View {
@@ -179,13 +186,13 @@ struct RecordView: View {
 
     private var exerciseSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 8) {
-                Picker("动作", selection: $exerciseName) {
-                    ForEach(exercises, id: \.0) { item in
-                        Text(item.0).tag(item.0)
-                    }
-                }
-                .layoutPriority(1)
+            HStack(alignment: .center, spacing: 8) {
+                FilterMenuChip(
+                    caption: "动作",
+                    choices: exercises.map { FilterChoice(value: $0.0, title: $0.0) },
+                    selection: $exerciseName,
+                    emptyTitle: "选择动作"
+                )
                 .onChange(of: exerciseName) { _, _ in onExerciseChanged() }
                 categoryBadge(category)
                     .fixedSize()
@@ -267,9 +274,9 @@ struct RecordView: View {
 
             HStack(spacing: 8) {
                 Button(editingID == nil ? "保存" : "更新") { save() }
-                    .buttonStyle(EqualActionButtonStyle(prominent: true))
+                    .buttonStyle(AppFilledButtonStyle(prominent: true))
                 Button("添加") { addSets() }
-                    .buttonStyle(EqualActionButtonStyle(prominent: false))
+                    .buttonStyle(AppFilledButtonStyle(prominent: false))
             }
         }
         .padding()
@@ -586,20 +593,6 @@ struct RecordView: View {
         alertTitle = title
         alertMessage = message
         showAlert = true
-    }
-}
-
-private struct EqualActionButtonStyle: ButtonStyle {
-    var prominent: Bool
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.body.weight(.semibold))
-            .frame(maxWidth: .infinity, minHeight: 44)
-            .background(prominent ? Color.accentColor : Color(.tertiarySystemFill))
-            .foregroundStyle(prominent ? Color.white : Color.primary)
-            .clipShape(RoundedRectangle(cornerRadius: 10))
-            .opacity(configuration.isPressed ? 0.75 : 1)
     }
 }
 

@@ -20,19 +20,19 @@ struct HistoryView: View {
     var body: some View {
         NavigationStack {
             List {
-                Section("筛选") {
-                    Picker("动作", selection: $exerciseFilter) {
-                        Text("全部动作").tag("全部动作")
-                        ForEach(exercises, id: \.self) { Text($0).tag($0) }
+                Section {
+                    VStack(alignment: .leading, spacing: 12) {
+                        FilterMenuChip(
+                            caption: "动作",
+                            choices: [FilterChoice(value: "全部动作", title: "全部动作")]
+                                + exercises.map { FilterChoice(value: $0, title: $0) },
+                            selection: $exerciseFilter
+                        )
+                        DateFilterChip(caption: "开始", date: $startDate, isActive: $useStart)
+                        DateFilterChip(caption: "结束", date: $endDate, isActive: $useEnd)
                     }
-                    Toggle("开始日期", isOn: $useStart)
-                    if useStart {
-                        DatePicker("从", selection: $startDate, displayedComponents: .date)
-                    }
-                    Toggle("结束日期", isOn: $useEnd)
-                    if useEnd {
-                        DatePicker("到", selection: $endDate, displayedComponents: .date)
-                    }
+                    .surfaceCard()
+                    .plainListCard()
                 }
 
                 Section {
@@ -70,6 +70,9 @@ struct HistoryView: View {
                     }
                 }
             }
+            .listStyle(.insetGrouped)
+            .scrollContentBackground(.hidden)
+            .background(Color(.systemGroupedBackground))
             .navigationTitle("历史记录")
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {

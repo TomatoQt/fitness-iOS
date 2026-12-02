@@ -26,52 +26,53 @@ struct PlanView: View {
         week[weekday] ?? []
     }
 
+    private var planChoices: [FilterChoice<Int>] {
+        if plans.isEmpty {
+            return [FilterChoice(value: -1, title: "暂无计划")]
+        }
+        return plans.map { id, name in
+            FilterChoice(value: id, title: name + (id == activePlanID ? "（当前）" : ""))
+        }
+    }
+
     var body: some View {
         NavigationStack {
             List {
                 Section {
-                    Picker("计划", selection: Binding(
-                        get: { selectedPlanID ?? -1 },
-                        set: { selectedPlanID = $0 < 0 ? nil : $0; loadPlan() }
-                    )) {
-                        if plans.isEmpty {
-                            Text("暂无计划").tag(-1)
-                        }
-                        ForEach(plans, id: \.0) { id, name in
-                            Text(name + (id == activePlanID ? "（当前）" : "")).tag(id)
-                        }
-                    }
-                    ViewThatFits(in: .horizontal) {
-                        HStack {
+                    VStack(alignment: .leading, spacing: 12) {
+                        FilterMenuChip(
+                            caption: "计划",
+                            choices: planChoices,
+                            selection: Binding(
+                                get: { selectedPlanID ?? -1 },
+                                set: { selectedPlanID = $0 < 0 ? nil : $0; loadPlan() }
+                            ),
+                            emptyTitle: "暂无计划"
+                        )
+                        HStack(spacing: 8) {
                             Button("新建") { namePrompt = ""; showCreate = true }
+                                .buttonStyle(AppTextButtonStyle())
                             Button("复制") { namePrompt = ""; showCopy = true }
+                                .buttonStyle(AppTextButtonStyle())
                                 .disabled(selectedPlanID == nil)
-                            Button("重命名") { namePrompt = plans.first { $0.0 == selectedPlanID }?.1 ?? ""; showRename = true }
-                                .disabled(selectedPlanID == nil)
+                            Button("重命名") {
+                                namePrompt = plans.first { $0.0 == selectedPlanID }?.1 ?? ""
+                                showRename = true
+                            }
+                            .buttonStyle(AppTextButtonStyle())
+                            .disabled(selectedPlanID == nil)
                             Button("删除", role: .destructive) { deletePlan() }
+                                .buttonStyle(AppTextButtonStyle(destructive: true))
                                 .disabled(selectedPlanID == nil)
                         }
-                        .fixedSize(horizontal: true, vertical: false)
-                        VStack(alignment: .leading, spacing: 8) {
-                            HStack {
-                                Button("新建") { namePrompt = ""; showCreate = true }
-                                Button("复制") { namePrompt = ""; showCopy = true }
-                                    .disabled(selectedPlanID == nil)
-                            }
-                            HStack {
-                                Button("重命名") { namePrompt = plans.first { $0.0 == selectedPlanID }?.1 ?? ""; showRename = true }
-                                    .disabled(selectedPlanID == nil)
-                                Button("删除", role: .destructive) { deletePlan() }
-                                    .disabled(selectedPlanID == nil)
-                            }
+                        Button(selectedPlanID == activePlanID ? "已是当前计划" : "设为当前计划") {
+                            setActive()
                         }
+                        .buttonStyle(AppFilledButtonStyle(prominent: true))
+                        .disabled(selectedPlanID == nil || selectedPlanID == activePlanID)
                     }
-                    .buttonStyle(.bordered)
-                    Button(selectedPlanID == activePlanID ? "已是当前计划" : "设为当前计划") {
-                        setActive()
-                    }
-                    .disabled(selectedPlanID == nil || selectedPlanID == activePlanID)
-                    .buttonStyle(.borderedProminent)
+                    .surfaceCard()
+                    .plainListCard()
                 }
 
                 if !adherenceText.isEmpty {
@@ -111,6 +112,9 @@ struct PlanView: View {
                     }
                 }
             }
+            .listStyle(.insetGrouped)
+            .scrollContentBackground(.hidden)
+            .background(Color(.systemGroupedBackground))
             .scrollDismissesKeyboard(.immediately)
             .sensoryFeedback(.success, trigger: activePlanFeedback)
             .navigationTitle("训练计划")
@@ -341,16 +345,44 @@ struct PlanDayEditor: View {
                 }
 
                 Section("添加动作") {
-                    Picker("动作", selection: $exercise) {
-                        ForEach(exercises, id: \.0) { Text($0.0).tag($0.0) }
+                    FilterMenuChip(
+                        caption: "动作",
+                        choices: exercises.map { FilterChoice(value: $0.0, title: $0.0) },
+                        selection: $exercise,
+                        emptyTitle: "选择动作",
+                        preferUpward: true
+                    )
+                    .buttonStyle(.borderless)
+                    .environment(\.editMode, .constant(.inactive))
+                    .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 10, trailing: 16))
+                    .listRowSeparator(.hidden)
+                    .listRowBackground(Color.clear)
+                }
+                .environment(\.editMode, .constant(.inactive))
+
+                Section {
+                    LabeledContent("组数") {
+                        TextField("组", text: $setsText)
+                            .keyboardType(.numberPad)
+                            .multilineTextAlignment(.trailing)
                     }
-                    TextField("组数", text: $setsText).keyboardType(.numberPad)
-                    TextField("次数", text: $repsText).keyboardType(.numberPad)
-                    HStack {
-                        TextField("目标重量（可选）", text: $weightText).keyboardType(.decimalPad)
-                        Button("+\(formatWeight(overloadStep))kg") {
-                            let cur = Double(weightText) ?? 0
-                            weightText = formatWeight(cur + overloadStep)
+                    LabeledContent("次数") {
+                        TextField("次", text: $repsText)
+                            .keyboardType(.numberPad)
+                            .multilineTextAlignment(.trailing)
+                    }
+                    LabeledContent("目标重量") {
+                        HStack(spacing: 8) {
+                            TextField("可选", text: $weightText)
+                                .keyboardType(.decimalPad)
+                                .multilineTextAlignment(.trailing)
+                            Text("kg")
+                                .foregroundStyle(.secondary)
+                            Button("+\(formatWeight(overloadStep))") {
+                                let cur = Double(weightText) ?? 0
+                                weightText = formatWeight(cur + overloadStep)
+                            }
+                            .font(.subheadline.weight(.semibold))
                         }
                     }
                     Button("添加") { addItem() }

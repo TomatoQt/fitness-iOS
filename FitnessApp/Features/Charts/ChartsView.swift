@@ -9,6 +9,26 @@ private enum ChartKind: String, CaseIterable, Identifiable {
     case adherence = "计划完成情况"
     case body = "体重 / BMI 变化"
     var id: String { rawValue }
+
+    var shortTitle: String {
+        switch self {
+        case .trend: return "趋势"
+        case .weekly: return "容量"
+        case .distribution: return "部位"
+        case .adherence: return "计划"
+        case .body: return "体重"
+        }
+    }
+
+    var symbolName: String {
+        switch self {
+        case .trend: return "chart.line.uptrend.xyaxis"
+        case .weekly: return "chart.bar.fill"
+        case .distribution: return "chart.pie.fill"
+        case .adherence: return "checklist"
+        case .body: return "figure.stand"
+        }
+    }
 }
 
 private struct WeeklyBar: Identifiable, Equatable {
@@ -50,7 +70,7 @@ struct ChartsView: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                VStack(alignment: .leading, spacing: 10) {
+                VStack(alignment: .leading, spacing: 12) {
                     ChartFilterBar(
                         kind: $kind,
                         exercise: $exercise,
@@ -64,9 +84,10 @@ struct ChartsView: View {
                     )
                     .equatable()
                 }
+                .surfaceCard()
                 .padding(.horizontal)
-                .padding(.vertical, 8)
-                .background(Color(.systemBackground))
+                .padding(.top, 8)
+                .padding(.bottom, 4)
 
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
@@ -85,14 +106,17 @@ struct ChartsView: View {
                             bodyPoints: bodyPoints
                         )
                         .equatable()
+                        .surfaceCard()
                         .transaction { $0.disablesAnimations = true }
                         BestsSection(bests: bests)
                             .equatable()
+                            .surfaceCard()
                     }
-                    .padding()
+                    .padding(.horizontal)
+                    .padding(.vertical, 8)
                 }
             }
-            .background(Color(.systemBackground))
+            .background(Color(.systemGroupedBackground))
             .navigationTitle("图表分析")
             .onAppear(perform: reload)
             .onChange(of: model.refreshToken) { _, _ in reload() }
@@ -264,8 +288,8 @@ private struct RangeSegmentBar: View, Equatable {
             ForEach(Array(options.enumerated()), id: \.element) { index, option in
                 Button {
                     select(index)
-                } label: {
-                    Text(option)
+                }                 label: {
+                    Text(AppConstants.rangeShortLabel(option))
                         .font(.caption.weight(.medium))
                         .foregroundStyle(thumbIndex == index ? Color.primary : Color.secondary)
                         .lineLimit(1)
@@ -274,6 +298,7 @@ private struct RangeSegmentBar: View, Equatable {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel(option)
                 .accessibilityAddTraits(thumbIndex == index ? .isSelected : [])
             }
         }
@@ -329,16 +354,45 @@ private struct ChartFilterBar: View, Equatable {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Picker("图表", selection: $kind) {
-                ForEach(ChartKind.allCases) { Text($0.rawValue).tag($0) }
-            }
-            if kind == .trend {
-                Picker("动作", selection: $exercise) {
-                    ForEach(exercises, id: \.self) { Text($0).tag($0) }
+        VStack(alignment: .leading, spacing: 12) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(ChartKind.allCases) { item in
+                        let selected = kind == item
+                        Button {
+                            kind = item
+                        } label: {
+                            Label(item.shortTitle, systemImage: item.symbolName)
+                                .font(.subheadline.weight(.semibold))
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 8)
+                                .foregroundStyle(selected ? Color.white : Color.primary)
+                                .background(selected ? Color.accentColor : Color(.tertiarySystemFill), in: Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(item.rawValue)
+                        .accessibilityAddTraits(selected ? .isSelected : [])
+                    }
                 }
-                Picker("指标", selection: $metric) {
-                    ForEach(Metric.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .sensoryFeedback(.selection, trigger: kind)
+
+            if kind == .trend {
+                HStack(alignment: .top, spacing: 8) {
+                    FilterMenuChip(
+                        caption: "动作",
+                        choices: exercises.isEmpty
+                            ? [FilterChoice(value: "", title: "无动作")]
+                            : exercises.map { FilterChoice(value: $0, title: $0) },
+                        selection: $exercise,
+                        emptyTitle: "无动作"
+                    )
+                    FilterMenuChip(
+                        caption: "指标",
+                        choices: Metric.allCases.map { FilterChoice(value: $0, title: $0.rawValue) },
+                        selection: $metric
+                    )
                 }
             }
         }
@@ -427,6 +481,7 @@ private struct ChartCanvas: View, Equatable {
                     Text(tip)
                         .font(.footnote)
                         .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
         }
@@ -434,22 +489,19 @@ private struct ChartCanvas: View, Equatable {
 
     @ViewBuilder
     private var chartArea: some View {
-        Group {
-            switch kind {
-            case .trend:
-                trendChart
-            case .weekly:
-                weeklyChart
-            case .distribution:
-                distributionChart
-            case .adherence:
-                adherenceChart
-            case .body:
-                bodyChart
-            }
-        }
-        .chartXAxis {
-            AxisMarks(values: .automatic(desiredCount: 5))
+        switch kind {
+        case .trend:
+            trendChart
+                .chartXAxis { AxisMarks(values: .automatic(desiredCount: 5)) }
+        case .weekly:
+            weeklyChart
+        case .distribution:
+            distributionChart
+        case .adherence:
+            adherenceChart
+        case .body:
+            bodyChart
+                .chartXAxis { AxisMarks(values: .automatic(desiredCount: 5)) }
         }
     }
 
@@ -622,45 +674,161 @@ private struct ChartCanvas: View, Equatable {
     }
 
     private var weeklyChart: some View {
-        Chart(weeklyBars) { bar in
-            BarMark(
-                x: .value("周", bar.week),
-                y: .value("容量", bar.value)
-            )
-            .foregroundStyle(by: .value("部位", bar.category))
+        let categories = weeklyCategories
+        let weekCount = Set(weeklyBars.map(\.week)).count
+        let totals = Dictionary(grouping: weeklyBars, by: \.week).mapValues { bars in
+            bars.reduce(0) { $0 + $1.value }
         }
-        .frame(height: 260)
+        return VStack(alignment: .leading, spacing: 0) {
+        Chart {
+            ForEach(weeklyBars) { bar in
+                let total = totals[bar.week] ?? 0
+                BarMark(
+                    x: .value("周", bar.week),
+                    y: .value("容量", bar.value)
+                )
+                .foregroundStyle(by: .value("部位", bar.category))
+                .annotation(position: .overlay) {
+                    if bar.value > 0, total > 0, bar.value / total >= 0.18 {
+                        Text(formatWeight(bar.value))
+                            .font(.system(size: 9, weight: .bold))
+                            .foregroundStyle(.white)
+                            .shadow(color: .black.opacity(0.35), radius: 1, y: 0)
+                    }
+                }
+                .annotation(position: .top) {
+                    if bar.category == categories.last, total > 0 {
+                        Text(formatWeight(total))
+                            .font(.caption2.weight(.semibold))
+                    }
+                }
+            }
+        }
+        .chartForegroundStyleScale(
+            domain: categories,
+            range: categories.map { AppConstants.categoryColors[$0] ?? Color(.systemGray) }
+        )
+        .chartLegend(.hidden)
+        .chartXAxis { AxisMarks(values: .automatic(desiredCount: 5)) }
+        .chartYAxis { AxisMarks(position: .leading) { value in
+            AxisGridLine()
+            AxisValueLabel {
+                if let number = value.as(Double.self) {
+                    Text(formatWeight(number))
+                }
+            }
+        }}
+        .chartPlotStyle { $0.padding(.top, 14) }
+        .modifier(WeekChartScroll(enabled: weekCount > 8))
+        .frame(height: 280)
+        .padding(.bottom, 36)
+
+        ChartLegendBar(items: categories.map { category in
+            (category, AppConstants.categoryColors[category] ?? Color(.systemGray))
+        })
+        .padding(.top, 4)
+        }
+    }
+
+    private var weeklyCategories: [String] {
+        var seen: [String] = []
+        for bar in weeklyBars where !seen.contains(bar.category) {
+            seen.append(bar.category)
+        }
+        return seen
     }
 
     private var distributionChart: some View {
-        Chart {
+        let total = distribution.reduce(0) { $0 + $1.1 }
+        return VStack(alignment: .leading, spacing: 12) {
+            Chart {
+                ForEach(distribution, id: \.0) { item in
+                    let share = total > 0 ? Double(item.1) / Double(total) : 0
+                    SectorMark(
+                        angle: .value("组数", item.1),
+                        innerRadius: .ratio(0.45)
+                    )
+                    .foregroundStyle(by: .value("部位", item.0))
+                    .annotation(position: .overlay) {
+                        if share >= 0.08 {
+                            Text("\(Int((share * 100).rounded()))%")
+                                .font(.caption2.weight(.bold))
+                                .foregroundStyle(.white)
+                                .shadow(color: .black.opacity(0.35), radius: 1, y: 0)
+                        }
+                    }
+                }
+            }
+            .chartForegroundStyleScale(
+                domain: distribution.map(\.0),
+                range: distribution.map { AppConstants.categoryColors[$0.0] ?? Color(.systemGray) }
+            )
+            .chartLegend(.hidden)
+            .frame(height: 220)
+
             ForEach(distribution, id: \.0) { item in
-                SectorMark(
-                    angle: .value("组数", item.1),
-                    innerRadius: .ratio(0.45)
-                )
-                .foregroundStyle(by: .value("部位", item.0))
+                let share = total > 0 ? Double(item.1) / Double(total) : 0
+                HStack(spacing: 8) {
+                    Circle()
+                        .fill(AppConstants.categoryColors[item.0] ?? Color(.systemGray))
+                        .frame(width: 8, height: 8)
+                    Text(item.0)
+                    Spacer(minLength: 8)
+                    Text("\(item.1) 组")
+                    Text("\(Int((share * 100).rounded()))%")
+                        .foregroundStyle(.secondary)
+                        .frame(width: 44, alignment: .trailing)
+                }
+                .font(.caption)
             }
         }
-        .frame(height: 260)
     }
 
     private var adherenceChart: some View {
+        let weekCount = adherence.count
+        return VStack(alignment: .leading, spacing: 0) {
         Chart {
             ForEach(Array(adherence.enumerated()), id: \.offset) { _, week in
                 BarMark(
                     x: .value("周", week.week),
-                    y: .value("完成动作", week.doneItems)
+                    y: .value("状态", week.doneItems)
                 )
-                .foregroundStyle(.green)
+                .foregroundStyle(by: .value("状态", "已完成"))
                 BarMark(
                     x: .value("周", week.week),
-                    y: .value("计划动作", max(0, week.plannedItems - week.doneItems))
+                    y: .value("状态", max(0, week.plannedItems - week.doneItems))
                 )
-                .foregroundStyle(.gray.opacity(0.35))
+                .foregroundStyle(by: .value("状态", "未完成"))
+                .annotation(position: .top) {
+                    VStack(spacing: 0) {
+                        Text(week.plannedItems > 0 ? "\(week.doneItems)/\(week.plannedItems)" : "\(week.doneItems)")
+                        if week.plannedItems > 0 {
+                            Text("\(Int((Double(week.doneItems) / Double(week.plannedItems) * 100).rounded()))%")
+                        }
+                    }
+                    .font(.caption2.weight(.semibold))
+                    .multilineTextAlignment(.center)
+                }
             }
         }
-        .frame(height: 260)
+        .chartForegroundStyleScale([
+            "已完成": Color.green,
+            "未完成": Color.gray.opacity(0.35),
+        ])
+        .chartLegend(.hidden)
+        .chartXAxis { AxisMarks(values: .automatic(desiredCount: 5)) }
+        .chartYAxis { AxisMarks(position: .leading) }
+        .chartPlotStyle { $0.padding(.top, 26) }
+        .modifier(WeekChartScroll(enabled: weekCount > 8))
+        .frame(height: 280)
+        .padding(.bottom, 36)
+
+        ChartLegendBar(items: [
+            ("已完成", .green),
+            ("未完成", Color.gray.opacity(0.35)),
+        ])
+        .padding(.top, 4)
+        }
     }
 
     private var bodyChart: some View {
@@ -684,6 +852,44 @@ private struct ChartCanvas: View, Equatable {
     }
 }
 
+private struct ChartLegendBar: View {
+    let items: [(String, Color)]
+
+    var body: some View {
+        LazyVGrid(
+            columns: [GridItem(.adaptive(minimum: 72), spacing: 8, alignment: .leading)],
+            alignment: .leading,
+            spacing: 6
+        ) {
+            ForEach(Array(items.enumerated()), id: \.offset) { _, item in
+                HStack(spacing: 6) {
+                    RoundedRectangle(cornerRadius: 2, style: .continuous)
+                        .fill(item.1)
+                        .frame(width: 12, height: 8)
+                    Text(item.0)
+                        .lineLimit(1)
+                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            }
+        }
+    }
+}
+
+private struct WeekChartScroll: ViewModifier {
+    var enabled: Bool
+
+    @ViewBuilder func body(content: Content) -> some View {
+        if enabled {
+            content
+                .chartScrollableAxes(.horizontal)
+                .chartXVisibleDomain(length: 3600 * 24 * 7 * 8)
+        } else {
+            content
+        }
+    }
+}
+
 private struct BestsSection: View, Equatable {
     let bests: [PersonalBest]
 
@@ -700,25 +906,46 @@ private struct BestsSection: View, Equatable {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("个人最佳（全部时间）").font(.headline)
-            ForEach(bests.prefix(20), id: \.exercise) { best in
-                HStack {
-                    VStack(alignment: .leading) {
-                        Text(best.exercise).font(.subheadline.weight(.semibold))
-                        Text("\(best.category) · \(best.sessions) 次 · 最近 \(best.lastDate)")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    VStack(alignment: .trailing) {
-                        Text("最大 \(formatWeight(best.maxWeight))kg")
-                        Text("1RM \(formatWeight((best.best1RM * 10).rounded() / 10))kg")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 0) {
+            Text("个人最佳")
+                .font(.headline)
+            Text("全部时间")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .padding(.bottom, 6)
+            if bests.isEmpty {
+                Text("还没有训练记录")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .padding(.vertical, 8)
+            } else {
+                ForEach(Array(bests.prefix(20).enumerated()), id: \.element.exercise) { index, best in
+                    VStack(spacing: 0) {
+                        if index > 0 {
+                            Divider()
+                        }
+                        HStack(spacing: 10) {
+                            Circle()
+                                .fill(AppConstants.categoryColors[best.category] ?? Color(.systemGray))
+                                .frame(width: 8, height: 8)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(best.exercise).font(.subheadline.weight(.semibold))
+                                Text("\(best.category) · \(best.sessions) 次 · 最近 \(best.lastDate)")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer(minLength: 8)
+                            VStack(alignment: .trailing, spacing: 2) {
+                                Text("最大 \(formatWeight(best.maxWeight))kg")
+                                    .font(.subheadline)
+                                Text("1RM \(formatWeight((best.best1RM * 10).rounded() / 10))kg")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        .padding(.vertical, 10)
                     }
                 }
-                .padding(.vertical, 2)
             }
         }
     }
