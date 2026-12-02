@@ -658,6 +658,44 @@ final class ExportTests: XCTestCase {
     }
 }
 
+final class DayMarkTests: XCTestCase {
+    func testPlannedDayBecomesTrainedWhenLogged() {
+        let day = DateISO.parse("2026-12-02")!
+        let weekday = pythonWeekday(day)
+        var week = Dictionary(uniqueKeysWithValues: (0..<7).map { ($0, [PlanItem]()) })
+        week[weekday] = [PlanItem(exercise: "杠铃卧推", sets: 3, reps: 8, category: "胸")]
+
+        let planned = dayMarks(from: day, to: day, trained: [:], week: week, today: day)
+        XCTAssertEqual(planned["2026-12-02"], DayMark(kind: .planned, tip: "计划训练：胸（1 个动作）"))
+
+        let trained = dayMarks(
+            from: day,
+            to: day,
+            trained: ["2026-12-02": ["硬拉", "引体向上"]],
+            week: week,
+            today: day
+        )
+        XCTAssertEqual(trained["2026-12-02"]?.kind, .trained)
+        XCTAssertEqual(trained["2026-12-02"]?.tip, "已训练：硬拉、引体向上")
+    }
+
+    func testEmptyPlanDayIsRestAndPastPlanDayIsOverdue() {
+        let day = DateISO.parse("2026-12-01")!
+        let today = DateISO.parse("2026-12-02")!
+        let weekday = pythonWeekday(day)
+        var week = Dictionary(uniqueKeysWithValues: (0..<7).map { ($0, [PlanItem]()) })
+        week[weekday] = [PlanItem(exercise: "杠铃深蹲", sets: 4, reps: 6, category: "腿")]
+
+        let overdue = dayMarks(from: day, to: day, trained: [:], week: week, today: today)
+        XCTAssertEqual(overdue[DateISO.string(day)]?.kind, .planned)
+        XCTAssertTrue(overdue[DateISO.string(day)]?.tip.contains("，未记录") == true)
+
+        week[weekday] = []
+        let rest = dayMarks(from: day, to: day, trained: [:], week: week, today: today)
+        XCTAssertEqual(rest[DateISO.string(day)]?.kind, .rest)
+    }
+}
+
 final class SetGroupingTests: XCTestCase {
     func testGroupSetsSumsSameWeightAndRepsInFirstSeenOrder() {
         let grouped = groupSets([
