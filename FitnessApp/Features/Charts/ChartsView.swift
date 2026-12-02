@@ -256,8 +256,21 @@ struct ChartsView: View {
                 let bmiValue = cachedHeight.map { bmi(weightKg: weight, heightCm: $0) }
                 return (date, weight, bmiValue)
             }
-            tip = bodyPoints.isEmpty ? "没有体重数据" : (cachedHeight == nil ? "未设置身高，仅显示体重" : "蓝线体重，橙线 BMI")
+            tip = bodyChangeTip()
         }
+    }
+
+    private func bodyChangeTip() -> String {
+        if bodyPoints.isEmpty { return "没有体重数据" }
+        guard bodyPoints.count > 1, let first = bodyPoints.first, let last = bodyPoints.last else {
+            return cachedHeight == nil ? "未设置身高，仅显示体重" : "至少两条体重记录后显示变化量"
+        }
+        let span = "\(DateISO.string(first.0)) → \(DateISO.string(last.0))"
+        var text = "\(span)  体重 \(formatSignedChange(last.1 - first.1, unit: "kg"))"
+        if let start = first.2, let end = last.2 {
+            text += "，BMI \(formatSignedChange(end - start, unit: ""))"
+        }
+        return text
     }
 }
 
@@ -501,7 +514,6 @@ private struct ChartCanvas: View, Equatable {
             adherenceChart
         case .body:
             bodyChart
-                .chartXAxis { AxisMarks(values: .automatic(desiredCount: 5)) }
         }
     }
 
@@ -832,24 +844,142 @@ private struct ChartCanvas: View, Equatable {
     }
 
     private var bodyChart: some View {
-        Chart {
-            ForEach(Array(bodyPoints.enumerated()), id: \.offset) { _, point in
-                LineMark(
-                    x: .value("日期", point.0),
-                    y: .value("体重", point.1)
+        let weights = bodyPoints.map { (date: $0.0, value: $0.1) }
+        let bmis = bodyPoints.compactMap { point -> (date: Date, value: Double)? in
+            guard let bmi = point.2 else { return nil }
+            return (point.0, bmi)
+        }
+        return ZStack {
+            bodySeriesChart(
+                points: weights,
+                color: .blue,
+                unit: "kg",
+                domain: paddedDomain(weights.map(\.value), minimumSpan: 1.6),
+                labelsOnLeading: true,
+                showsXAxis: true
+            )
+            if !bmis.isEmpty {
+                bodySeriesChart(
+                    points: bmis,
+                    color: .orange,
+                    unit: "",
+                    domain: paddedDomain(bmis.map(\.value), minimumSpan: 0.8),
+                    labelsOnLeading: false,
+                    showsXAxis: false
                 )
-                .foregroundStyle(.blue)
-                if let bmiValue = point.2 {
-                    LineMark(
-                        x: .value("日期", point.0),
-                        y: .value("BMI", bmiValue)
+                .allowsHitTesting(false)
+            }
+        }
+        .frame(height: 340)
+    }
+
+    /// 体重和 BMI 数值差一个数量级，必须各用各的纵轴，否则 70kg 会贴在为 BMI 准备的 60 刻度上方。
+    private func bodySeriesChart(
+        points: [(date: Date, value: Double)],
+        color: Color,
+        unit: String,
+        domain: ClosedRange<Double>,
+        labelsOnLeading: Bool,
+        showsXAxis: Bool
+    ) -> some View {
+        let lastIndex = points.count - 1
+        let firstValue = points.first?.value
+        return Chart {
+            ForEach(Array(points.enumerated()), id: \.offset) { index, point in
+                LineMark(
+                    x: .value("日期", point.date),
+                    y: .value("数值", point.value)
+                )
+                .foregroundStyle(color)
+                if index == lastIndex {
+                    PointMark(
+                        x: .value("日期", point.date),
+                        y: .value("数值", point.value)
                     )
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(color)
+                    .symbolSize(28)
+                    .annotation(position: labelsOnLeading ? .top : .bottom, spacing: 2) {
+                        valueChangeLabel(
+                            value: point.value,
+                            delta: firstValue.map { point.value - $0 },
+                            unit: unit,
+                            color: color
+                        )
+                    }
                 }
             }
         }
-        .frame(height: 260)
+        .chartYScale(domain: domain)
+        .chartYAxis {
+            bodyYAxis(position: .leading, alignTrailing: true, active: labelsOnLeading, color: color, grid: labelsOnLeading)
+            bodyYAxis(position: .trailing, alignTrailing: false, active: !labelsOnLeading, color: color, grid: false)
+        }
+        .chartXAxis {
+            AxisMarks(values: .automatic(desiredCount: 5)) { _ in
+                AxisGridLine().foregroundStyle(showsXAxis ? Color.secondary.opacity(0.25) : Color.clear)
+                AxisTick().foregroundStyle(showsXAxis ? Color.secondary : Color.clear)
+                AxisValueLabel().foregroundStyle(showsXAxis ? Color.secondary : Color.clear)
+            }
+        }
+        .chartLegend(.hidden)
+        .chartPlotStyle { plot in
+            plot.padding(.top, 8).padding(.bottom, 4).background(Color.clear)
+        }
     }
+
+    @AxisContentBuilder
+    private func bodyYAxis(
+        position: AxisMarkPosition,
+        alignTrailing: Bool,
+        active: Bool,
+        color: Color,
+        grid: Bool
+    ) -> some AxisContent {
+        AxisMarks(position: position, values: .automatic(desiredCount: 4)) { value in
+            AxisGridLine().foregroundStyle(grid ? Color.secondary.opacity(0.25) : Color.clear)
+            AxisValueLabel {
+                if let number = value.as(Double.self) {
+                    Text(formatWeight(number))
+                        .font(.caption2.monospacedDigit())
+                        .foregroundStyle(active ? color : Color.clear)
+                        .frame(width: 36, alignment: alignTrailing ? .trailing : .leading)
+                }
+            }
+        }
+    }
+
+    private func paddedDomain(_ values: [Double], minimumSpan: Double) -> ClosedRange<Double> {
+        guard let low = values.min(), let high = values.max() else { return 0...1 }
+        let span = max(high - low, minimumSpan)
+        let mid = (low + high) / 2
+        let half = span / 2 * 1.12
+        return (mid - half)...(mid + half)
+    }
+
+    private func valueChangeLabel(value: Double, delta: Double?, unit: String, color: Color) -> some View {
+        let shown = (value * 10).rounded() / 10
+        let valueText = "\(formatWeight(shown))\(unit)"
+        let text: String
+        if let delta, abs(delta) > 0.000_1, bodyPoints.count > 1 {
+            text = "\(valueText)  \(formatSignedChange(delta, unit: unit))"
+        } else {
+            text = valueText
+        }
+        return Text(text)
+            .font(.caption2.weight(.semibold))
+            .foregroundStyle(color)
+            .padding(.horizontal, 5)
+            .padding(.vertical, 2)
+            .background(Color(.systemBackground).opacity(0.92), in: Capsule())
+    }
+
+}
+
+private func formatSignedChange(_ value: Double, unit: String) -> String {
+    let rounded = (value * 10).rounded() / 10
+    let text = formatWeight(rounded)
+    if rounded > 0 { return "+\(text)\(unit)" }
+    return "\(text)\(unit)"
 }
 
 private struct ChartLegendBar: View {
