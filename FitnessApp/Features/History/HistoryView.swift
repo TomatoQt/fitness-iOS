@@ -33,7 +33,6 @@ struct HistoryView: View {
                     if useEnd {
                         DatePicker("到", selection: $endDate, displayedComponents: .date)
                     }
-                    Button("应用筛选") { refresh() }
                 }
 
                 Section {
@@ -91,6 +90,15 @@ struct HistoryView: View {
             } message: { Text(alertMessage) }
             .onAppear(perform: bootstrap)
             .onChange(of: model.refreshToken) { _, _ in refresh() }
+            .onChange(of: exerciseFilter) { _, _ in refresh() }
+            .onChange(of: useStart) { _, _ in refresh() }
+            .onChange(of: useEnd) { _, _ in refresh() }
+            .onChange(of: startDate) { _, _ in
+                if useStart { refresh() }
+            }
+            .onChange(of: endDate) { _, _ in
+                if useEnd { refresh() }
+            }
         }
     }
 

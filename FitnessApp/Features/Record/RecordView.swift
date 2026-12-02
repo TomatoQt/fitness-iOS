@@ -25,6 +25,9 @@ struct RecordView: View {
     @State private var showAlert = false
     @State private var prHits: [PRHit] = []
     @State private var showPR = false
+    @State private var saveFeedback = 0
+    @State private var deleteFeedback = 0
+    @State private var prFeedback = 0
     @State private var bwRatio: Double = 0
     @State private var bodyWeightToday: Double?
 
@@ -75,6 +78,9 @@ struct RecordView: View {
             }
             .listStyle(.plain)
             .scrollDismissesKeyboard(.immediately)
+            .sensoryFeedback(.success, trigger: saveFeedback)
+            .sensoryFeedback(.warning, trigger: deleteFeedback)
+            .sensoryFeedback(.success, trigger: prFeedback)
             .navigationTitle("记录训练")
             .sheet(isPresented: $showCalendar) {
                 CalendarSheet(
@@ -116,8 +122,12 @@ struct RecordView: View {
         HStack {
             Button {
                 selectedDate = Calendar.current.date(byAdding: .day, value: -1, to: selectedDate)!
-            } label: { Image(systemName: "chevron.left") }
-                .buttonStyle(.plain)
+            } label: {
+                Image(systemName: "chevron.left")
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
             Button {
                 showCalendar = true
             } label: {
@@ -128,8 +138,12 @@ struct RecordView: View {
             .buttonStyle(.plain)
             Button {
                 selectedDate = Calendar.current.date(byAdding: .day, value: 1, to: selectedDate)!
-            } label: { Image(systemName: "chevron.right") }
-                .buttonStyle(.plain)
+            } label: {
+                Image(systemName: "chevron.right")
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
             Spacer()
             Button("今天") { selectedDate = Date() }
                 .buttonStyle(.bordered)
@@ -344,6 +358,8 @@ struct RecordView: View {
                 .frame(width: 28, height: 32)
                 .background(Color(.tertiarySystemFill))
                 .clipShape(RoundedRectangle(cornerRadius: 8))
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
     }
@@ -516,9 +532,12 @@ struct RecordView: View {
                 updateLastRecord()
             }
             model.bumpRefresh("已保存 \(saved.exercise)")
-            if !hits.isEmpty {
+            if hits.isEmpty {
+                saveFeedback += 1
+            } else {
                 prHits = hits
                 showPR = true
+                prFeedback += 1
             }
         } catch {
             present("保存失败", error.localizedDescription)
@@ -529,6 +548,7 @@ struct RecordView: View {
         do {
             try model.database.deleteRecord(id)
             if editingID == id { resetForm() }
+            deleteFeedback += 1
             model.bumpRefresh("已删除记录")
         } catch {
             present("删除失败", error.localizedDescription)

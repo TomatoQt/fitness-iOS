@@ -20,6 +20,7 @@ struct PlanView: View {
     @State private var showDayEditor = false
     @State private var showCopyWeekdays = false
     @State private var copyTargets: Set<Int> = []
+    @State private var activePlanFeedback = 0
 
     private var dayItems: [PlanItem] {
         week[weekday] ?? []
@@ -40,14 +41,30 @@ struct PlanView: View {
                             Text(name + (id == activePlanID ? "（当前）" : "")).tag(id)
                         }
                     }
-                    HStack {
-                        Button("新建") { namePrompt = ""; showCreate = true }
-                        Button("复制") { namePrompt = ""; showCopy = true }
-                            .disabled(selectedPlanID == nil)
-                        Button("重命名") { namePrompt = plans.first { $0.0 == selectedPlanID }?.1 ?? ""; showRename = true }
-                            .disabled(selectedPlanID == nil)
-                        Button("删除", role: .destructive) { deletePlan() }
-                            .disabled(selectedPlanID == nil)
+                    ViewThatFits(in: .horizontal) {
+                        HStack {
+                            Button("新建") { namePrompt = ""; showCreate = true }
+                            Button("复制") { namePrompt = ""; showCopy = true }
+                                .disabled(selectedPlanID == nil)
+                            Button("重命名") { namePrompt = plans.first { $0.0 == selectedPlanID }?.1 ?? ""; showRename = true }
+                                .disabled(selectedPlanID == nil)
+                            Button("删除", role: .destructive) { deletePlan() }
+                                .disabled(selectedPlanID == nil)
+                        }
+                        .fixedSize(horizontal: true, vertical: false)
+                        VStack(alignment: .leading, spacing: 8) {
+                            HStack {
+                                Button("新建") { namePrompt = ""; showCreate = true }
+                                Button("复制") { namePrompt = ""; showCopy = true }
+                                    .disabled(selectedPlanID == nil)
+                            }
+                            HStack {
+                                Button("重命名") { namePrompt = plans.first { $0.0 == selectedPlanID }?.1 ?? ""; showRename = true }
+                                    .disabled(selectedPlanID == nil)
+                                Button("删除", role: .destructive) { deletePlan() }
+                                    .disabled(selectedPlanID == nil)
+                            }
+                        }
                     }
                     .buttonStyle(.bordered)
                     Button(selectedPlanID == activePlanID ? "已是当前计划" : "设为当前计划") {
@@ -95,6 +112,7 @@ struct PlanView: View {
                 }
             }
             .scrollDismissesKeyboard(.immediately)
+            .sensoryFeedback(.success, trigger: activePlanFeedback)
             .navigationTitle("训练计划")
             .sheet(isPresented: $showDayEditor) {
                 PlanDayEditor(
@@ -243,6 +261,7 @@ struct PlanView: View {
         guard let id = selectedPlanID else { return }
         do {
             try model.database.setActivePlan(id)
+            activePlanFeedback += 1
             model.bumpRefresh("已设为当前计划")
             refresh()
         } catch {
