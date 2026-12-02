@@ -126,36 +126,6 @@ struct ChartsView: View {
                 .foregroundStyle(by: .value("系列", "趋势"))
                 .lineStyle(StrokeStyle(lineWidth: 2, dash: [6, 4]))
             }
-            if let guideDate {
-                RuleMark(x: .value("日期", guideDate))
-                    .foregroundStyle(Color.secondary)
-                    .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 3]))
-            }
-            if let selectedTrendIndex,
-               trendDates.indices.contains(selectedTrendIndex),
-               trendValues.indices.contains(selectedTrendIndex) {
-                let date = trendDates[selectedTrendIndex]
-                let value = trendValues[selectedTrendIndex]
-                PointMark(
-                    x: .value("日期", date),
-                    y: .value(metricLabel, value)
-                )
-                .foregroundStyle(Color.accentColor)
-                .symbolSize(36)
-                .annotation(
-                    position: .top,
-                    overflowResolution: AnnotationOverflowResolution(x: .fit(to: .chart), y: .fit(to: .plot))
-                ) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(DateISO.string(date))
-                            .font(.caption2.monospacedDigit())
-                        Text("\(metricLabel) \(formatTrendValue(value))")
-                            .font(.caption.weight(.semibold))
-                    }
-                    .padding(6)
-                    .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 6))
-                }
-            }
         }
         .chartForegroundStyleScale([
             "实测": Color.accentColor,
@@ -164,11 +134,61 @@ struct ChartsView: View {
         .frame(height: 260)
         .chartOverlay { proxy in
             GeometryReader { geometry in
-                Rectangle()
-                    .fill(.clear)
-                    .contentShape(Rectangle())
-                    .gesture(trendScrubGesture(proxy: proxy, geometry: geometry))
+                ZStack {
+                    Rectangle()
+                        .fill(.clear)
+                        .contentShape(Rectangle())
+                        .gesture(trendScrubGesture(proxy: proxy, geometry: geometry))
+                    trendGuideOverlay(proxy: proxy, geometry: geometry, metricLabel: metricLabel)
+                }
             }
+        }
+    }
+
+    @ViewBuilder
+    private func trendGuideOverlay(proxy: ChartProxy, geometry: GeometryProxy, metricLabel: String) -> some View {
+        if let anchor = proxy.plotFrame {
+            let frame = geometry[anchor]
+            ZStack {
+                if let guideDate, let x = proxy.position(forX: guideDate) {
+                    Path { path in
+                        let lineX = frame.origin.x + x
+                        path.move(to: CGPoint(x: lineX, y: frame.origin.y))
+                        path.addLine(to: CGPoint(x: lineX, y: frame.origin.y + frame.height))
+                    }
+                    .stroke(Color.secondary, style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
+                }
+                if let selectedTrendIndex,
+                   trendDates.indices.contains(selectedTrendIndex),
+                   trendValues.indices.contains(selectedTrendIndex),
+                   let plotX = proxy.position(forX: trendDates[selectedTrendIndex]),
+                   let plotY = proxy.position(forY: trendValues[selectedTrendIndex]) {
+                    let date = trendDates[selectedTrendIndex]
+                    let value = trendValues[selectedTrendIndex]
+                    trendCallout(date: date, value: value, metricLabel: metricLabel)
+                        .position(
+                            x: min(max(frame.origin.x + plotX, frame.minX + 58), frame.maxX - 58),
+                            y: min(max(frame.origin.y + plotY - 32, frame.minY + 22), frame.maxY - 22)
+                        )
+                }
+            }
+            .allowsHitTesting(false)
+        }
+    }
+
+    private func trendCallout(date: Date, value: Double, metricLabel: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(DateISO.string(date))
+                .font(.caption2.monospacedDigit())
+            Text("\(metricLabel) \(formatTrendValue(value))")
+                .font(.caption.weight(.semibold))
+        }
+        .foregroundStyle(Color.primary)
+        .padding(6)
+        .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 6))
+        .overlay {
+            RoundedRectangle(cornerRadius: 6)
+                .stroke(Color.secondary.opacity(0.45), lineWidth: 0.5)
         }
     }
 

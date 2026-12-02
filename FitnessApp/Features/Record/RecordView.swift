@@ -252,10 +252,10 @@ struct RecordView: View {
             }
 
             HStack(spacing: 8) {
-                Button("添加") { addSets() }
-                    .buttonStyle(EqualActionButtonStyle(prominent: false))
                 Button(editingID == nil ? "保存" : "更新") { save() }
                     .buttonStyle(EqualActionButtonStyle(prominent: true))
+                Button("添加") { addSets() }
+                    .buttonStyle(EqualActionButtonStyle(prominent: false))
             }
         }
         .padding()
