@@ -4,8 +4,6 @@ import SwiftUI
 struct HistoryView: View {
     @EnvironmentObject private var model: AppModel
 
-    @State private var exerciseFilter = "全部动作"
-    @State private var exercises: [String] = []
     @State private var useStart = false
     @State private var useEnd = false
     @State private var startDate = Calendar.current.date(byAdding: .day, value: -90, to: Date())!
@@ -17,17 +15,23 @@ struct HistoryView: View {
     @State private var showAlert = false
     @State private var showExportPicker = false
 
+    private var dayGroups: [DayGroup] {
+        var groups: [DayGroup] = []
+        for record in records {
+            if groups.last?.date == record.trainDate {
+                groups[groups.count - 1].records.append(record)
+            } else {
+                groups.append(DayGroup(date: record.trainDate, records: [record]))
+            }
+        }
+        return groups
+    }
+
     var body: some View {
         NavigationStack {
             List {
                 Section {
                     VStack(alignment: .leading, spacing: 12) {
-                        FilterMenuChip(
-                            caption: "动作",
-                            choices: [FilterChoice(value: "全部动作", title: "全部动作")]
-                                + exercises.map { FilterChoice(value: $0, title: $0) },
-                            selection: $exerciseFilter
-                        )
                         DateFilterChip(caption: "开始", date: $startDate, isActive: $useStart)
                         DateFilterChip(caption: "结束", date: $endDate, isActive: $useEnd)
                     }
@@ -35,36 +39,41 @@ struct HistoryView: View {
                     .plainListCard()
                 }
 
-                Section {
-                    if records.isEmpty {
+                if records.isEmpty {
+                    Section {
                         Text("没有匹配的记录").foregroundStyle(.secondary)
-                    } else {
-                        let volume = records.reduce(0) { $0 + $1.volume }
-                        Text("\(records.count) 条 · 容量 \(formatWeight((volume * 10).rounded() / 10)) kg")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                        ForEach(records) { record in
-                            Button {
-                                model.openEditRecord(record.id)
-                            } label: {
-                                VStack(alignment: .leading, spacing: 4) {
-                                    HStack {
-                                        Text(record.trainDate).font(.caption.monospacedDigit())
-                                        Text(record.exercise).font(.subheadline.weight(.semibold))
-                                        Spacer()
-                                        Text("最大 \(formatWeight(record.maxWeight))kg")
+                    }
+                } else {
+                    ForEach(dayGroups) { group in
+                        Section {
+                            ForEach(group.records) { record in
+                                Button {
+                                    model.openEditRecord(record.id)
+                                } label: {
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        HStack {
+                                            Text(record.exercise).font(.subheadline.weight(.semibold))
+                                            Spacer()
+                                            Text("最大 \(formatWeight(record.maxWeight))kg")
+                                                .font(.caption)
+                                                .foregroundStyle(.secondary)
+                                        }
+                                        Text(record.summary())
                                             .font(.caption)
                                             .foregroundStyle(.secondary)
                                     }
-                                    Text(record.summary())
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
+                                }
+                                .buttonStyle(.plain)
+                                .swipeActions {
+                                    Button("编辑") { model.openEditRecord(record.id) }
+                                    Button("删除", role: .destructive) { delete(record.id) }
                                 }
                             }
-                            .buttonStyle(.plain)
-                            .swipeActions {
-                                Button("编辑") { model.openEditRecord(record.id) }
-                                Button("删除", role: .destructive) { delete(record.id) }
+                        } header: {
+                            let volume = group.records.reduce(0) { $0 + $1.volume }
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(group.date)
+                                Text("\(group.records.count) 个动作 · 容量 \(formatWeight((volume * 10).rounded() / 10)) kg")
                             }
                         }
                     }
@@ -91,9 +100,8 @@ struct HistoryView: View {
             .alert(alertTitle, isPresented: $showAlert) {
                 Button("好", role: .cancel) {}
             } message: { Text(alertMessage) }
-            .onAppear(perform: bootstrap)
+            .onAppear(perform: refresh)
             .onChange(of: model.refreshToken) { _, _ in refresh() }
-            .onChange(of: exerciseFilter) { _, _ in refresh() }
             .onChange(of: useStart) { _, _ in refresh() }
             .onChange(of: useEnd) { _, _ in refresh() }
             .onChange(of: startDate) { _, _ in
@@ -105,17 +113,10 @@ struct HistoryView: View {
         }
     }
 
-    private func bootstrap() {
-        exercises = (try? model.database.exercisesWithRecords()) ?? []
-        refresh()
-    }
-
     private func refresh() {
-        exercises = (try? model.database.exercisesWithRecords()) ?? []
-        let exercise = exerciseFilter == "全部动作" ? nil : exerciseFilter
         let start = useStart ? DateISO.string(startDate) : nil
         let end = useEnd ? DateISO.string(endDate) : nil
-        records = (try? model.database.getRecords(exercise: exercise, start: start, end: end)) ?? []
+        records = (try? model.database.getRecords(start: start, end: end)) ?? []
     }
 
     private func delete(_ id: Int) {
@@ -142,4 +143,10 @@ struct HistoryView: View {
             showAlert = true
         }
     }
+}
+
+private struct DayGroup: Identifiable {
+    var date: String
+    var records: [Record]
+    var id: String { date }
 }

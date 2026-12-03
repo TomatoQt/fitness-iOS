@@ -352,13 +352,7 @@ struct PlanDayEditor: View {
                         emptyTitle: "选择动作",
                         preferUpward: true
                     )
-                    .buttonStyle(.borderless)
-                    .environment(\.editMode, .constant(.inactive))
-                    .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 10, trailing: 16))
-                    .listRowSeparator(.hidden)
-                    .listRowBackground(Color.clear)
                 }
-                .environment(\.editMode, .constant(.inactive))
 
                 Section {
                     LabeledContent("组数") {
