@@ -140,6 +140,7 @@ struct FilterMenuChip<Value: Hashable>: View {
             FilterChipFace(caption: caption, value: currentTitle)
         }
         .buttonStyle(.plain)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .background {
             DrawerAnchor(
                 isPresented: $isOpen,
@@ -202,31 +203,33 @@ struct DateFilterChip: View {
         }
         .buttonStyle(.plain)
         .background {
-            DrawerAnchor(isPresented: $isOpen, preferredHeight: 480) {
-                ScrollView {
-                    VStack(spacing: 8) {
-                        DatePicker(caption, selection: $date, displayedComponents: .date)
-                            .datePickerStyle(.graphical)
-                            .labelsHidden()
-                            .onChange(of: date) { old, new in
-                                guard !Calendar.current.isDate(old, inSameDayAs: new) else { return }
-                                isActive = true
-                            }
-                        HStack(spacing: 8) {
-                            Button("不限") {
-                                isActive = false
-                                isOpen = false
-                            }
-                            .buttonStyle(AppTextButtonStyle())
-                            Button("完成") {
-                                isActive = true
-                                isOpen = false
-                            }
-                            .buttonStyle(AppFilledButtonStyle(prominent: true))
+            DrawerAnchor(isPresented: $isOpen, preferredHeight: 456, hugContent: true) {
+                VStack(spacing: 8) {
+                    DatePicker(caption, selection: $date, displayedComponents: .date)
+                        .datePickerStyle(.graphical)
+                        .labelsHidden()
+                        .fixedSize(horizontal: false, vertical: true)
+                        .onChange(of: date) { old, new in
+                            guard !Calendar.current.isDate(old, inSameDayAs: new) else { return }
+                            isActive = true
                         }
+                    HStack(spacing: 8) {
+                        Button("不限") {
+                            isActive = false
+                            isOpen = false
+                        }
+                        .buttonStyle(AppTextButtonStyle())
+                        Button("完成") {
+                            isActive = true
+                            isOpen = false
+                        }
+                        .buttonStyle(AppFilledButtonStyle(prominent: true))
                     }
-                    .padding(10)
                 }
+                .padding(.horizontal, 10)
+                .padding(.top, 6)
+                .padding(.bottom, 12)
+                .fixedSize(horizontal: false, vertical: true)
             }
         }
         .accessibilityLabel("\(caption)，\(title)")
@@ -237,6 +240,7 @@ private struct DrawerAnchor<Content: View>: UIViewRepresentable {
     @Binding var isPresented: Bool
     var preferredHeight: CGFloat
     var preferUpward = false
+    var hugContent = false
     @ViewBuilder var content: () -> Content
 
     func makeCoordinator() -> Coordinator {
@@ -258,6 +262,7 @@ private struct DrawerAnchor<Content: View>: UIViewRepresentable {
         context.coordinator.isPresented = $isPresented
         context.coordinator.preferredHeight = preferredHeight
         context.coordinator.preferUpward = preferUpward
+        context.coordinator.hugContent = hugContent
         context.coordinator.content = AnyView(content())
         context.coordinator.sync()
     }
@@ -270,6 +275,7 @@ private struct DrawerAnchor<Content: View>: UIViewRepresentable {
         var isPresented: Binding<Bool> = .constant(false)
         var preferredHeight: CGFloat = 0
         var preferUpward = false
+        var hugContent = false
         var content: AnyView = AnyView(EmptyView())
         weak var probe: AnchorProbeView?
         private var container: UIView?
@@ -374,7 +380,8 @@ private struct DrawerAnchor<Content: View>: UIViewRepresentable {
                 opensDown = below >= min(preferredHeight, 160) || below >= above
             }
             let room = max(0, opensDown ? below : above)
-            let height = min(max(preferredHeight, 44), max(room, 44))
+            let wanted = hugContent ? measuredContentHeight(width: anchor.width) : preferredHeight
+            let height = min(max(wanted, 44), max(room, 44))
             let y = opensDown ? anchor.maxY : anchor.minY - height
             let target = CGRect(x: anchor.minX, y: y, width: anchor.width, height: height)
             let collapsed = CGRect(
@@ -422,6 +429,24 @@ private struct DrawerAnchor<Content: View>: UIViewRepresentable {
                 shell.frame = target
                 shell.layoutIfNeeded()
             }
+        }
+
+        private func measuredContentHeight(width: CGFloat) -> CGFloat {
+            guard let host = hosting, width > 1 else { return preferredHeight }
+            host.sizingOptions = .intrinsicContentSize
+            let proposals = [
+                host.sizeThatFits(in: CGSize(width: width, height: UIView.layoutFittingCompressedSize.height)).height,
+                host.view.systemLayoutSizeFitting(
+                    CGSize(width: width, height: 0),
+                    withHorizontalFittingPriority: .required,
+                    verticalFittingPriority: .fittingSizeLevel
+                ).height,
+            ]
+            // 过大的建议高度会把日期面板撑高，按钮就会离开浮窗底部。
+            if let height = proposals.filter({ (120...540).contains($0) }).min() {
+                return ceil(height)
+            }
+            return preferredHeight
         }
 
         private func dismissAnimated() {

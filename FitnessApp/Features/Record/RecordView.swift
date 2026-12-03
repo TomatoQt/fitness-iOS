@@ -9,7 +9,6 @@ struct RecordView: View {
     @State private var exercises: [(String, String, Double)] = []
     @State private var exerciseName = ""
     @State private var category = "其他"
-    @State private var note = ""
     @State private var sets: [SetEntry] = []
     @State private var weightText = ""
     @State private var repsText = "8"
@@ -185,20 +184,16 @@ struct RecordView: View {
     }
 
     private var exerciseSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .center, spacing: 8) {
-                FilterMenuChip(
-                    caption: "动作",
-                    choices: exercises.map { FilterChoice(value: $0.0, title: $0.0) },
-                    selection: $exerciseName,
-                    emptyTitle: "选择动作"
-                )
-                .onChange(of: exerciseName) { _, _ in onExerciseChanged() }
-                categoryBadge(category)
-                    .fixedSize()
-            }
-            TextField("备注", text: $note)
-                .textFieldStyle(.roundedBorder)
+        HStack(alignment: .center, spacing: 8) {
+            FilterMenuChip(
+                caption: "动作",
+                choices: exercises.map { FilterChoice(value: $0.0, title: $0.0) },
+                selection: $exerciseName,
+                emptyTitle: "选择动作"
+            )
+            .onChange(of: exerciseName) { _, _ in onExerciseChanged() }
+            categoryBadge(category)
+                .fixedSize()
         }
     }
 
@@ -212,31 +207,34 @@ struct RecordView: View {
             if !overloadTip.isEmpty {
                 Text(overloadTip)
                     .font(.footnote.weight(.medium))
-                    .foregroundStyle(Color(red: 0.70, green: 0.36, blue: 0))
+                    .foregroundStyle(overloadForeground)
                     .padding(8)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Color(red: 1, green: 0.96, blue: 0.86))
+                    .background(overloadBackground)
                     .clipShape(RoundedRectangle(cornerRadius: 8))
             }
         }
     }
 
+    private var overloadForeground: Color {
+        Color(uiColor: UIColor { traits in
+            traits.userInterfaceStyle == .dark
+                ? UIColor(red: 1, green: 0.78, blue: 0.45, alpha: 1)
+                : UIColor(red: 0.70, green: 0.36, blue: 0, alpha: 1)
+        })
+    }
+
+    private var overloadBackground: Color {
+        Color(uiColor: UIColor { traits in
+            traits.userInterfaceStyle == .dark
+                ? UIColor(red: 0.28, green: 0.20, blue: 0.08, alpha: 1)
+                : UIColor(red: 1, green: 0.96, blue: 0.86, alpha: 1)
+        })
+    }
+
     private var setsEditor: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 12) {
-                Text("每组数据").font(.headline)
-                Spacer(minLength: 8)
-                if editingID != nil {
-                    Button("删除", role: .destructive) {
-                        if let editingID { deleteSaved(editingID) }
-                    }
-                    .font(.subheadline)
-                    .buttonStyle(.borderless)
-                    Button("取消编辑") { resetForm() }
-                        .font(.subheadline)
-                        .buttonStyle(.borderless)
-                }
-            }
+            Text("每组数据").font(.headline)
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 8) {
                     Text(isBodyweight ? "附加重量" : "重量")
@@ -262,22 +260,20 @@ struct RecordView: View {
                     Spacer()
                     Text("负荷 \(formatWeight(setLoad(group.weight)))")
                         .foregroundStyle(.secondary)
-                    Button(role: .destructive) {
-                        removeOneSet(group.entry)
-                    } label: {
-                        Image(systemName: "trash")
-                    }
-                    .buttonStyle(.borderless)
+                    Image(systemName: "trash")
+                        .foregroundStyle(.red)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                        .onTapGesture { removeOneSet(group.entry) }
+                        .onLongPressGesture(minimumDuration: 0.45) { deleteEditedRecord() }
+                        .accessibilityLabel("删除一组")
+                        .accessibilityHint("长按删除整条动作记录")
                 }
                 .font(.subheadline)
             }
 
-            HStack(spacing: 8) {
-                Button(editingID == nil ? "保存" : "更新") { save() }
-                    .buttonStyle(AppFilledButtonStyle(prominent: true))
-                Button("添加") { addSets() }
-                    .buttonStyle(AppFilledButtonStyle(prominent: false))
-            }
+            Button("添加") { addSets() }
+                .buttonStyle(AppFilledButtonStyle(prominent: true))
         }
         .padding()
         .background(Color(.secondarySystemBackground))
@@ -479,19 +475,32 @@ struct RecordView: View {
             sets.append(SetEntry(reps: reps, weight: weight))
         }
         sets = expandSetGroups(groupSets(sets))
-        persist(resetAfter: false)
-    }
-
-    private func save() {
-        persist(resetAfter: true)
+        persist()
     }
 
     private func removeOneSet(_ entry: SetEntry) {
         guard let index = sets.lastIndex(of: entry) else { return }
+        let previous = sets
         sets.remove(at: index)
+        guard editingID != nil else { return }
+        if sets.isEmpty {
+            if !deleteSaved(editingID!) {
+                sets = previous
+            }
+            return
+        }
+        if !persist(celebrate: false) {
+            sets = previous
+        }
     }
 
-    private func persist(resetAfter: Bool) {
+    private func deleteEditedRecord() {
+        guard let id = editingID else { return }
+        deleteSaved(id)
+    }
+
+    @discardableResult
+    private func persist(celebrate: Bool = true) -> Bool {
         do {
             let today = (try? model.database.getRecords(start: dateISO, end: dateISO)) ?? dayRecords
             let sameDay = today
@@ -509,12 +518,11 @@ struct RecordView: View {
             let preserved = today.first { $0.id == survivor }?.note
                 ?? sameDay.first { !$0.note.isEmpty }?.note
                 ?? ""
-            let noteToSave = note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? preserved : note
             let id = try model.database.saveRecord(
                 dateISO,
                 exercise: exerciseName,
                 sets: combined,
-                note: noteToSave,
+                note: preserved,
                 category: nil,
                 recordId: survivor
             )
@@ -526,39 +534,41 @@ struct RecordView: View {
             }
             let history = try model.database.getRecords(exercise: exerciseName)
             let hits = newRecords(record: saved, history: history)
-            if resetAfter {
-                resetForm()
-            } else {
-                editingID = id
-                sets = saved.sets
-                note = saved.note
-                if let match = exercises.first(where: { $0.0 == exerciseName }) {
-                    category = match.1
-                    bwRatio = match.2
+            editingID = id
+            sets = saved.sets
+            if let match = exercises.first(where: { $0.0 == exerciseName }) {
+                category = match.1
+                bwRatio = match.2
+            }
+            updateLastRecord()
+            model.bumpRefresh(celebrate ? "已保存 \(saved.exercise)" : "已更新 \(saved.exercise)")
+            if celebrate {
+                if hits.isEmpty {
+                    saveFeedback += 1
+                } else {
+                    prHits = hits
+                    showPR = true
+                    prFeedback += 1
                 }
-                updateLastRecord()
             }
-            model.bumpRefresh("已保存 \(saved.exercise)")
-            if hits.isEmpty {
-                saveFeedback += 1
-            } else {
-                prHits = hits
-                showPR = true
-                prFeedback += 1
-            }
+            return true
         } catch {
             present("保存失败", error.localizedDescription)
+            return false
         }
     }
 
-    private func deleteSaved(_ id: Int) {
+    @discardableResult
+    private func deleteSaved(_ id: Int) -> Bool {
         do {
             try model.database.deleteRecord(id)
             if editingID == id { resetForm() }
             deleteFeedback += 1
             model.bumpRefresh("已删除记录")
+            return true
         } catch {
             present("删除失败", error.localizedDescription)
+            return false
         }
     }
 
@@ -570,7 +580,6 @@ struct RecordView: View {
         }
         exerciseName = record.exercise
         category = record.category
-        note = record.note
         sets = record.sets
         bwRatio = record.bwRatio
         weightText = record.sets.last.map { formatWeight($0.weight) } ?? ""
@@ -581,7 +590,6 @@ struct RecordView: View {
 
     private func resetForm() {
         editingID = nil
-        note = ""
         sets = []
         weightText = ""
         repsText = "8"

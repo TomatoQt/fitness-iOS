@@ -146,7 +146,7 @@ extension Database {
             guard let ex = exRows.first,
                   let exId = ex["id"]?.intValue,
                   let ratio = ex["bw_ratio"]?.doubleValue else {
-                throw GymBoyError.message("动作“\(item.exercise)”不存在，请先通过“工具 → 管理动作…”添加")
+                throw GymBoyError.message("动作“\(item.exercise)”不存在，请先通过“管理动作”添加")
             }
             let validated = try validatePlanItem(item, bodyweight: ratio > 0)
             rows.append((planId, weekday, position + 1, exId, validated.sets, validated.reps, validated.weight))

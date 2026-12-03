@@ -5,7 +5,7 @@ import GymBoyCore
 @MainActor
 final class AppModel: ObservableObject {
     enum Tab: Hashable {
-        case record, plan, history, body, charts, more
+        case record, plan, history, body, charts, export, exercises, backup, more
     }
 
     let database: Database
