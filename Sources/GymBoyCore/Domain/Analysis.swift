@@ -179,7 +179,7 @@ public func suggestOverload(
     targetWeight: Double? = nil,
     step: Double = overloadStep
 ) -> Double? {
-    let sets = record.sets
+    let sets = record.sets.filter { !$0.isWarmup }
     guard !sets.isEmpty else { return nil }
     if targetReps != nil || targetSets != nil || targetWeight != nil {
         let needSets = targetSets ?? sets.count

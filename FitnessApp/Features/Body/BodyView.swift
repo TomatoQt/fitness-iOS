@@ -15,6 +15,7 @@ struct BodyView: View {
     @State private var weightSavedTick = 0
     @State private var saveFeedback = 0
     @State private var deleteFeedback = 0
+    @State private var loadError: String?
 
     var body: some View {
         List {
@@ -66,7 +67,12 @@ struct BodyView: View {
                 }
 
                 Section("体重记录") {
-                    if rows.isEmpty {
+                    if loadError != nil {
+                        VStack(alignment: .leading, spacing: 12) {
+                            Text("身体数据没有加载出来")
+                            Button("重试", action: refresh)
+                        }
+                    } else if rows.isEmpty {
                         HStack(spacing: 8) {
                             Image(systemName: "scalemass")
                                 .foregroundStyle(.secondary)
@@ -111,17 +117,25 @@ struct BodyView: View {
                 Button("好", role: .cancel) {}
             } message: { Text(alertMessage) }
             .onAppear(perform: refresh)
-            .onChange(of: model.refreshToken) { _, _ in refresh() }
+            .onChange(of: model.bodyRevision) { _, _ in refresh() }
             .task(id: heightSavedTick) { await clearSavedTick($heightSavedTick) }
             .task(id: weightSavedTick) { await clearSavedTick($weightSavedTick) }
     }
 
     private func refresh() {
-        if let h = try? model.database.getHeight() {
-            heightText = formatWeight(h)
+        do {
+            if let h = try model.body.height() {
+                heightText = formatWeight(h)
+            }
+            loadError = nil
+            fillRows(try model.body.weights())
+        } catch {
+            loadError = error.localizedDescription
         }
+    }
+
+    private func fillRows(_ weights: [(String, Double)]) {
         let height = Double(heightText)
-        let weights = (try? model.database.listBodyWeights()) ?? []
         var computed: [(date: String, weight: Double, delta: Double?, bmi: Double?, category: String)] = []
         for (i, pair) in weights.enumerated() {
             let delta = i == 0 ? nil : pair.1 - weights[i - 1].1
@@ -143,8 +157,8 @@ struct BodyView: View {
             return
         }
         do {
-            try model.database.setHeight(value)
-            model.bumpRefresh("已保存身高")
+            try model.body.setHeight(value)
+            model.didChange(.body, message: "已保存身高")
             saveFeedback += 1
             heightSavedTick += 1
         } catch {
@@ -158,9 +172,9 @@ struct BodyView: View {
             return
         }
         do {
-            try model.database.setBodyWeight(DateISO.string(date), weight: value)
+            try model.body.setWeight(DateISO.string(date), value)
             weightText = ""
-            model.bumpRefresh("已保存体重")
+            model.didChange(.body, message: "已保存体重")
             saveFeedback += 1
             weightSavedTick += 1
         } catch {
@@ -170,9 +184,9 @@ struct BodyView: View {
 
     private func delete(_ day: String) {
         do {
-            try model.database.deleteBodyWeight(day)
+            try model.body.deleteWeight(day)
             deleteFeedback += 1
-            model.bumpRefresh("已删除体重记录")
+            model.didChange(.body, message: "已删除体重记录")
         } catch {
             present("失败", error.localizedDescription)
         }

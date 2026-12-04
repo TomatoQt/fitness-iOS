@@ -425,7 +425,7 @@ final class AdherenceTests: XCTestCase {
         try db.saveRecord("2026-11-11", exercise: "硬拉", sets: [SetEntry(reps: 5, weight: 100)])
 
         let today = DateISO.parse("2026-11-15")!
-        let (name, weeks) = try activePlanAdherence(db: db, today: today)!
+        let (name, weeks) = try fetchAdherence(db: db, today: today)!
         XCTAssertEqual(name, "计划")
         XCTAssertEqual(weeks.map { DateISO.string($0.week) }, ["2026-11-02", "2026-11-09"])
         let w0 = weeks[0]
@@ -439,9 +439,9 @@ final class AdherenceTests: XCTestCase {
 
     func testUntrainedTodayIsNotCounted() throws {
         try db.saveRecord("2026-11-02", exercise: "杠铃卧推", sets: [SetEntry(reps: 8, weight: 60)])
-        let (_, weeks1) = try activePlanAdherence(db: db, today: DateISO.parse("2026-11-04")!)!
+        let (_, weeks1) = try fetchAdherence(db: db, today: DateISO.parse("2026-11-04")!)!
         XCTAssertEqual(weeks1[0].plannedDays, 1)
-        let (_, weeks2) = try activePlanAdherence(
+        let (_, weeks2) = try fetchAdherence(
             db: db,
             today: DateISO.parse("2026-11-04")!,
             since: DateISO.parse("2026-11-03")!
@@ -450,10 +450,10 @@ final class AdherenceTests: XCTestCase {
     }
 
     func testNoPlanOrNoRecords() throws {
-        XCTAssertNil(try activePlanAdherence(db: db))
+        XCTAssertNil(try fetchAdherence(db: db))
         try db.saveRecord("2026-11-02", exercise: "杠铃卧推", sets: [SetEntry(reps: 8, weight: 60)])
         try db.setActivePlan(nil)
-        XCTAssertNil(try activePlanAdherence(db: db))
+        XCTAssertNil(try fetchAdherence(db: db))
     }
 }
 
@@ -694,6 +694,28 @@ final class DayMarkTests: XCTestCase {
         let rest = dayMarks(from: day, to: day, trained: [:], week: week, today: today)
         XCTAssertEqual(rest[DateISO.string(day)]?.kind, .rest)
     }
+}
+
+func fetchAdherence(
+    db: Database,
+    today: Date? = nil,
+    since: Date? = nil
+) throws -> (String, [WeekAdherence])? {
+    let planned = try db.activePlanWeek()
+    let first = try db.firstTrainDate()
+    let todayDate = Calendar.current.startOfDay(for: today ?? Date())
+    let trained = try db.exercisesByDate(
+        start: first ?? DateISO.string(todayDate),
+        end: DateISO.string(todayDate)
+    )
+    return activePlanAdherence(
+        planName: planned?.0,
+        weekPlan: planned?.1,
+        firstTrainDate: first,
+        trained: trained,
+        today: today,
+        since: since
+    )
 }
 
 final class SetGroupingTests: XCTestCase {

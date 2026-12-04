@@ -8,13 +8,14 @@ struct HistoryView: View {
     @State private var useEnd = false
     @State private var startDate = Calendar.current.date(byAdding: .day, value: -90, to: Date())!
     @State private var endDate = Date()
-    @State private var records: [Record] = []
+    @State private var records: [GymBoyCore.Record] = []
     @State private var sharePayload: SharePayload?
     @State private var alertTitle = ""
     @State private var alertMessage = ""
     @State private var showAlert = false
     @State private var showExportPicker = false
     @State private var deleteFeedback = 0
+    @State private var loadError: String?
 
     private var dayGroups: [DayGroup] {
         var groups: [DayGroup] = []
@@ -40,7 +41,14 @@ struct HistoryView: View {
                     .plainListCard()
                 }
 
-                if records.isEmpty {
+                if loadError != nil {
+                    Section {
+                        VStack(alignment: .leading, spacing: 12) {
+                            Text("历史没有加载出来")
+                            Button("重试", action: refresh)
+                        }
+                    }
+                } else if records.isEmpty {
                     Section {
                         ContentUnavailableView(
                             useStart || useEnd ? "没有匹配的记录" : "还没有训练记录",
@@ -52,7 +60,7 @@ struct HistoryView: View {
                         Section {
                             ForEach(group.records) { record in
                                 Button {
-                                    model.openEditRecord(record.id)
+                                    model.openRecord(date: record.trainDate, exercise: record.exercise)
                                 } label: {
                                     VStack(alignment: .leading, spacing: 4) {
                                         HStack {
@@ -69,7 +77,7 @@ struct HistoryView: View {
                                 }
                                 .buttonStyle(.plain)
                                 .swipeActions {
-                                    Button("编辑") { model.openEditRecord(record.id) }
+                                    Button("编辑") { model.openRecord(date: record.trainDate, exercise: record.exercise) }
                                     Button("删除", role: .destructive) { delete(record.id) }
                                 }
                             }
@@ -106,7 +114,8 @@ struct HistoryView: View {
                 Button("好", role: .cancel) {}
             } message: { Text(alertMessage) }
             .onAppear(perform: refresh)
-            .onChange(of: model.refreshToken) { _, _ in refresh() }
+            .onChange(of: model.trainingRevision) { _, _ in refresh() }
+            .onChange(of: model.exerciseRevision) { _, _ in refresh() }
             .onChange(of: useStart) { _, _ in refresh() }
             .onChange(of: useEnd) { _, _ in refresh() }
             .onChange(of: startDate) { _, _ in
@@ -121,14 +130,19 @@ struct HistoryView: View {
     private func refresh() {
         let start = useStart ? DateISO.string(startDate) : nil
         let end = useEnd ? DateISO.string(endDate) : nil
-        records = (try? model.database.getRecords(start: start, end: end)) ?? []
+        do {
+            records = try model.training.history(start: start, end: end)
+            loadError = nil
+        } catch {
+            loadError = error.localizedDescription
+        }
     }
 
     private func delete(_ id: Int) {
         do {
-            try model.database.deleteRecord(id)
+            try model.training.deleteRecord(id)
             deleteFeedback += 1
-            model.bumpRefresh("已删除记录")
+            model.didChange(.training, message: "已删除记录")
         } catch {
             alertTitle = "删除失败"
             alertMessage = error.localizedDescription
@@ -139,9 +153,8 @@ struct HistoryView: View {
     private func exportFiltered(ext: String) {
         do {
             let url = try TempExport.makeURL(filename: "健身记录_\(DateISO.string(Date())).\(ext)")
-            let height = try model.database.getHeight()
-            let body = try model.database.listBodyWeights()
-            try Exporter.export(records: records, to: url, bodyWeights: body, height: height)
+            let context = try model.exportContext()
+            try Exporter.export(records: records, to: url, bodyWeights: context.weights, height: context.height)
             sharePayload = SharePayload(url: url)
         } catch {
             alertTitle = "导出失败"
@@ -153,6 +166,6 @@ struct HistoryView: View {
 
 private struct DayGroup: Identifiable {
     var date: String
-    var records: [Record]
+    var records: [GymBoyCore.Record]
     var id: String { date }
 }

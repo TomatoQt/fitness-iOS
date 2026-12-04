@@ -4,24 +4,67 @@ import SwiftUI
 struct ExerciseManagerView: View {
     @EnvironmentObject private var model: AppModel
 
-    @State private var exercises: [(String, String, Double)] = []
+    @State private var exercises: [Database.ExerciseProfile] = []
     @State private var counts: [String: Int] = [:]
     @State private var name = ""
     @State private var category = "其他"
+    @State private var primaryMuscle = "其他"
+    @State private var secondaryMuscle = ""
+    @State private var incrementText = "2.5"
     @State private var bwRatioText = "0"
     @State private var editingName: String?
     @State private var alertTitle = ""
     @State private var alertMessage = ""
     @State private var showAlert = false
-    @State private var pendingMerge: (old: String, new: String, category: String, ratio: Double)?
+    @State private var pendingMerge: PendingMerge?
     @State private var showMergeConfirm = false
+    @State private var loadError: String?
 
     var body: some View {
         List {
+            if let loadError {
+                Section {
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text("动作库没有加载出来")
+                        Text(loadError).font(.caption).foregroundStyle(.secondary)
+                        Button("重试", action: refresh)
+                    }
+                }
+            }
             Section(editingName == nil ? "新增动作" : "编辑动作") {
                 TextField("名称", text: $name)
                 Picker("部位", selection: $category) {
                     ForEach(categories, id: \.self) { Text($0).tag($0) }
+                }
+                .onChange(of: category) { _, newValue in
+                    if editingName == nil {
+                        primaryMuscle = defaultPrimaryMuscle(name: name, category: newValue)
+                    }
+                }
+                Picker("主肌群", selection: $primaryMuscle) {
+                    Text("不统计").tag("")
+                    ForEach(muscleGroupNames, id: \.self) { Text($0).tag($0) }
+                }
+                Picker("副肌群", selection: $secondaryMuscle) {
+                    Text("无").tag("")
+                    ForEach(muscleGroupNames, id: \.self) { Text($0).tag($0) }
+                }
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("加重量")
+                        .font(.subheadline)
+                    HStack {
+                        ForEach(incrementChoices, id: \.self) { value in
+                            Button(formatWeight(value)) { incrementText = formatWeight(value) }
+                                .font(.caption.weight(.semibold))
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 6)
+                                .background(incrementText == formatWeight(value) ? Color.accentColor.opacity(0.2) : Color(.tertiarySystemFill))
+                                .clipShape(RoundedRectangle(cornerRadius: 8))
+                                .buttonStyle(.plain)
+                        }
+                    }
+                    TextField("公斤", text: $incrementText)
+                        .keyboardType(.decimalPad)
                 }
                 TextField("体重系数（0=非自重）", text: $bwRatioText)
                     .keyboardType(.decimalPad)
@@ -36,29 +79,32 @@ struct ExerciseManagerView: View {
             }
 
             Section("动作列表") {
-                ForEach(exercises, id: \.0) { item in
+                ForEach(exercises, id: \.name) { item in
                     Button {
-                        editingName = item.0
-                        name = item.0
-                        category = item.1
-                        bwRatioText = formatWeight(item.2)
+                        editingName = item.name
+                        name = item.name
+                        category = item.category
+                        primaryMuscle = item.primaryMuscle
+                        secondaryMuscle = item.secondaryMuscle ?? ""
+                        incrementText = formatWeight(item.incrementKg)
+                        bwRatioText = formatWeight(item.bwRatio)
                     } label: {
                         HStack {
                             VStack(alignment: .leading) {
-                                Text(item.0)
-                                Text(item.1 + (item.2 > 0 ? " · 自重×\(formatWeight(item.2))" : ""))
+                                Text(item.name)
+                                Text(subtitle(item))
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                             }
                             Spacer()
-                            if let n = counts[item.0], n > 0 {
+                            if let n = counts[item.name], n > 0 {
                                 Text("\(n) 条").font(.caption).foregroundStyle(.secondary)
                             }
                         }
                     }
                     .buttonStyle(.plain)
                     .swipeActions {
-                        Button("删除", role: .destructive) { delete(item.0) }
+                        Button("删除", role: .destructive) { delete(item.name) }
                     }
                 }
             }
@@ -75,7 +121,7 @@ struct ExerciseManagerView: View {
         ) {
             Button("合并到已有动作", role: .destructive) {
                 if let pending = pendingMerge {
-                    performUpdate(pending.old, newName: pending.new, category: pending.category, ratio: pending.ratio, merge: true)
+                    performUpdate(pending, merge: true)
                 }
             }
             Button("取消", role: .cancel) {}
@@ -83,50 +129,105 @@ struct ExerciseManagerView: View {
             Text("合并后，原动作的训练记录与计划项会归属到新名称。")
         }
         .onAppear(perform: refresh)
-        .onChange(of: model.refreshToken) { _, _ in refresh() }
+        .onChange(of: model.exerciseRevision) { _, _ in refresh() }
+    }
+
+    private func subtitle(_ item: Database.ExerciseProfile) -> String {
+        var text = item.category
+        text += " · \(muscleTitle(item.primaryMuscle))"
+        if let secondary = item.secondaryMuscle {
+            text += " / \(secondary)"
+        }
+        if item.bwRatio > 0 {
+            text += " · 自重×\(formatWeight(item.bwRatio))"
+        }
+        text += " · +\(formatWeight(item.incrementKg))kg"
+        return text
     }
 
     private func refresh() {
-        exercises = (try? model.database.exerciseDetails()) ?? []
-        counts = (try? model.database.exerciseRecordCounts()) ?? [:]
+        do {
+            exercises = try model.library.profiles()
+            counts = try model.library.counts()
+            loadError = nil
+        } catch {
+            loadError = error.localizedDescription
+        }
     }
 
     private func resetForm() {
         editingName = nil
         name = ""
         category = "其他"
+        primaryMuscle = "其他"
+        secondaryMuscle = ""
+        incrementText = "2.5"
         bwRatioText = "0"
     }
 
+    private func currentFields() -> (ratio: Double, increment: Double, secondary: String?)? {
+        guard let ratio = Double(bwRatioText), let increment = Double(incrementText) else {
+            present("失败", "请填写有效的加重量和体重系数")
+            return nil
+        }
+        let secondary = secondaryMuscle.isEmpty ? nil : secondaryMuscle
+        return (ratio, increment, secondary)
+    }
+
     private func save() {
-        let ratio = Double(bwRatioText) ?? 0
+        guard let fields = currentFields() else { return }
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         if let old = editingName {
-            if old != name.trimmingCharacters(in: .whitespacesAndNewlines),
-               exercises.contains(where: { $0.0 == name.trimmingCharacters(in: .whitespacesAndNewlines) }) {
-                pendingMerge = (old, name, category, ratio)
+            if old != trimmed, exercises.contains(where: { $0.name == trimmed }) {
+                pendingMerge = PendingMerge(
+                    old: old, new: trimmed, category: category, ratio: fields.ratio,
+                    increment: fields.increment, primary: primaryMuscle, secondary: fields.secondary
+                )
                 showMergeConfirm = true
                 return
             }
-            performUpdate(old, newName: name, category: category, ratio: ratio, merge: false)
+            performUpdate(
+                PendingMerge(
+                    old: old, new: name, category: category, ratio: fields.ratio,
+                    increment: fields.increment, primary: primaryMuscle, secondary: fields.secondary
+                ),
+                merge: false
+            )
         } else {
             do {
-                try model.database.addExercise(name, category: category, bwRatio: ratio)
+                try model.library.add(
+                    name,
+                    category: category,
+                    bwRatio: fields.ratio,
+                    incrementKg: fields.increment,
+                    primaryMuscle: primaryMuscle,
+                    secondaryMuscle: fields.secondary
+                )
                 resetForm()
-                model.bumpRefresh("已添加动作")
+                model.didChange(.exercises, message: "已添加动作")
             } catch {
                 present("失败", error.localizedDescription)
             }
         }
     }
 
-    private func performUpdate(_ old: String, newName: String, category: String, ratio: Double, merge: Bool) {
+    private func performUpdate(_ pending: PendingMerge, merge: Bool) {
         do {
-            try model.database.updateExercise(old, newName: newName, category: category, bwRatio: ratio, merge: merge)
+            try model.library.update(
+                pending.old,
+                newName: pending.new,
+                category: pending.category,
+                bwRatio: pending.ratio,
+                merge: merge,
+                incrementKg: pending.increment,
+                primaryMuscle: pending.primary,
+                secondaryMuscle: pending.secondary
+            )
             resetForm()
-            model.bumpRefresh(merge ? "已合并动作" : "已更新动作")
+            model.didChange(.exercises, .training, .plans, message: merge ? "已合并动作" : "已更新动作")
         } catch let error as GymBoyError {
             if !merge, case .message(let msg) = error, msg.contains("已存在") {
-                pendingMerge = (old, newName, category, ratio)
+                pendingMerge = pending
                 showMergeConfirm = true
             } else {
                 present("失败", error.localizedDescription)
@@ -138,9 +239,9 @@ struct ExerciseManagerView: View {
 
     private func delete(_ name: String) {
         do {
-            try model.database.deleteExercise(name)
+            try model.library.delete(name)
             if editingName == name { resetForm() }
-            model.bumpRefresh("已删除动作")
+            model.didChange(.exercises, .plans, message: "已删除动作")
         } catch {
             present("无法删除", error.localizedDescription)
         }
@@ -151,4 +252,14 @@ struct ExerciseManagerView: View {
         alertMessage = message
         showAlert = true
     }
+}
+
+private struct PendingMerge {
+    var old: String
+    var new: String
+    var category: String
+    var ratio: Double
+    var increment: Double
+    var primary: String
+    var secondary: String?
 }

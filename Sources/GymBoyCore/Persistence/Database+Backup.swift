@@ -9,8 +9,15 @@ extension Database {
 
     public func dump() throws -> BackupDocument {
         let active = try activePlanId()
-        let exercises = try exerciseDetails().map {
-            BackupDocument.Exercise(name: $0.0, category: $0.1, bwRatio: $0.2)
+        let exercises = try exerciseProfiles().map {
+            BackupDocument.Exercise(
+                name: $0.name,
+                category: $0.category,
+                bwRatio: $0.bwRatio,
+                incrementKg: $0.incrementKg,
+                primaryMuscle: $0.primaryMuscle,
+                secondaryMuscle: $0.secondaryMuscle
+            )
         }
         let bodyWeights = try listBodyWeights().map {
             BackupDocument.BodyWeight(date: $0.0, weight: $0.1)
@@ -20,7 +27,9 @@ extension Database {
                 date: r.trainDate,
                 exercise: r.exercise,
                 note: r.note,
-                sets: r.sets.map { BackupDocument.BackupSet(reps: $0.reps, weight: $0.weight) }
+                sets: r.sets.map {
+                    BackupDocument.BackupSet(reps: $0.reps, weight: $0.weight, isWarmup: $0.isWarmup, rir: $0.rir)
+                }
             )
         }
         let plans = try listPlans().map { planId, name -> BackupDocument.Plan in
@@ -31,7 +40,9 @@ extension Database {
                         exercise: $0.exercise,
                         sets: $0.sets,
                         reps: $0.reps,
-                        weight: $0.weight
+                        weight: $0.weight,
+                        repsMin: $0.repsMin,
+                        repsMax: $0.repsMax
                     )
                 }
             }
@@ -45,6 +56,7 @@ extension Database {
             bodyWeights: bodyWeights,
             records: records,
             plans: plans,
+            pinnedLifts: try pinnedLifts(),
             appVersion: nil,
             exportedAt: nil
         )
@@ -96,9 +108,26 @@ extension Database {
                     if name.isEmpty || ratio < 0 || ratio > maxBwRatio {
                         throw GymBoyError.message("动作“\(name)”的名称或体重系数无效")
                     }
+                    let increment: Double
+                    do {
+                        increment = try validateIncrementKg(e.incrementKg)
+                    } catch {
+                        throw GymBoyError.message("动作“\(name)”的加重量无效")
+                    }
                     try db.run(
-                        "INSERT INTO exercises(name, category, bw_ratio) VALUES (?, ?, ?)",
-                        params: [name, e.category.isEmpty ? "其他" : e.category, ratio]
+                        """
+                        INSERT INTO exercises(
+                            name, category, bw_ratio, increment_kg, primary_muscle, secondary_muscle
+                        ) VALUES (?, ?, ?, ?, ?, ?)
+                        """,
+                        params: [
+                            name,
+                            e.category.isEmpty ? "其他" : e.category,
+                            ratio,
+                            increment,
+                            e.primaryMuscle,
+                            e.secondaryMuscle as String?,
+                        ]
                     )
                 }
                 if let height = data.profile.heightCm {
@@ -108,7 +137,7 @@ extension Database {
                     try putBodyWeight(b.date, weight: b.weight)
                 }
                 for r in data.records {
-                    let sets = r.sets.map { SetEntry(reps: $0.reps, weight: $0.weight) }
+                    let sets = r.sets.map { SetEntry(reps: $0.reps, weight: $0.weight, isWarmup: $0.isWarmup, rir: $0.rir) }
                     try insertRecord(r.date, exercise: r.exercise, sets: sets, note: r.note)
                 }
                 for p in data.plans {
@@ -116,13 +145,28 @@ extension Database {
                     let planId = db.lastInsertRowId()
                     for (weekday, items) in p.week.enumerated() {
                         let planItems = items.map {
-                            PlanItem(exercise: $0.exercise, sets: $0.sets, reps: $0.reps, weight: $0.weight)
+                            PlanItem(
+                                exercise: $0.exercise,
+                                sets: $0.sets,
+                                reps: $0.repsMax,
+                                weight: $0.weight,
+                                repsMin: $0.repsMin,
+                                repsMax: $0.repsMax
+                            )
                         }
                         try putPlanDay(planId, weekday: weekday, items: planItems)
                     }
                     if p.active {
                         try putSetting("active_plan_id", String(planId))
                     }
+                }
+                if let pinned = data.pinnedLifts {
+                    if pinned.count > 4 {
+                        throw GymBoyError.message("主项最多 4 个")
+                    }
+                    try writePinnedLifts(pinned)
+                } else {
+                    try ensureDefaultPinnedLifts()
                 }
                 return data.records.count
             }

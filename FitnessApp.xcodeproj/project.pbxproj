@@ -26,17 +26,21 @@
 		D1A8B953EFE7F08D0728D72E /* FitnessAppApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 775D97A0ACBA6F04C00C3288 /* FitnessAppApp.swift */; };
 		D291253B2DBFD9BD091EEBD5 /* MoreView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5DC32CA74487460D5901D299 /* MoreView.swift */; };
 		F20631F75AF779E85F3187AC /* RecordView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6CF804D9736C0E50D9D0481E /* RecordView.swift */; };
+		F1A2B3C4D5E6F708192A3B4D /* RecordSessionViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1A2B3C4D5E6F708192A3B4C /* RecordSessionViews.swift */; };
+		F1A2B3C4D5E6F708192A3B4F /* PinnedLiftsSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1A2B3C4D5E6F708192A3B4E /* PinnedLiftsSection.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
 		076031A57385EA494B127506 /* KeyboardDismiss.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyboardDismiss.swift; sourceTree = "<group>"; };
 		08FAC8CBEA2BB3A9F01ACF04 /* ExerciseManagerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExerciseManagerView.swift; sourceTree = "<group>"; };
-		17E1E2C6490F31EE347BF51F /* FitnessApp.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = FitnessApp.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		17E1E2C6490F31EE347BF51F /* FitnessApp.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = FitnessApp.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		2A07C1E91BF69556880F8340 /* MetricsHelpView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MetricsHelpView.swift; sourceTree = "<group>"; };
 		3F543C3358C40C0587731AAF /* AppModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppModel.swift; sourceTree = "<group>"; };
 		5DC32CA74487460D5901D299 /* MoreView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MoreView.swift; sourceTree = "<group>"; };
 		5F58EAA0E7D03AA4BB9894BB /* PlanView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlanView.swift; sourceTree = "<group>"; };
 		6CF804D9736C0E50D9D0481E /* RecordView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordView.swift; sourceTree = "<group>"; };
+		F1A2B3C4D5E6F708192A3B4C /* RecordSessionViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordSessionViews.swift; sourceTree = "<group>"; };
+		F1A2B3C4D5E6F708192A3B4E /* PinnedLiftsSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PinnedLiftsSection.swift; sourceTree = "<group>"; };
 		700F5DCB2CB631EF58F10D4C /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
 		775D97A0ACBA6F04C00C3288 /* FitnessAppApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FitnessAppApp.swift; sourceTree = "<group>"; };
 		84D5EB3B13B123C5987759C4 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
@@ -85,6 +89,7 @@
 			isa = PBXGroup;
 			children = (
 				A897FFB4A8003DEC5F78871C /* ChartsView.swift */,
+				F1A2B3C4D5E6F708192A3B4E /* PinnedLiftsSection.swift */,
 			);
 			path = Charts;
 			sourceTree = "<group>";
@@ -118,6 +123,7 @@
 			children = (
 				DAD71464C058650299E561F8 /* CalendarSheet.swift */,
 				6CF804D9736C0E50D9D0481E /* RecordView.swift */,
+				F1A2B3C4D5E6F708192A3B4C /* RecordSessionViews.swift */,
 			);
 			path = Record;
 			sourceTree = "<group>";
@@ -232,8 +238,6 @@
 			attributes = {
 				BuildIndependentTargetsInParallel = YES;
 				LastUpgradeCheck = 1500;
-				TargetAttributes = {
-				};
 			};
 			buildConfigurationList = 171263C53BFCBB0EFEB62ED1 /* Build configuration list for PBXProject "FitnessApp" */;
 			developmentRegion = en;
@@ -289,6 +293,8 @@
 				A4B62EF6EA853355B5D251A2 /* PlanView.swift in Sources */,
 				17BF3F4DE19759C217F039FA /* PreviewSupport.swift in Sources */,
 				F20631F75AF779E85F3187AC /* RecordView.swift in Sources */,
+				F1A2B3C4D5E6F708192A3B4D /* RecordSessionViews.swift in Sources */,
+				F1A2B3C4D5E6F708192A3B4F /* PinnedLiftsSection.swift in Sources */,
 				8891233518C6CD4EAC9423DD /* ShareHelpers.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -302,6 +308,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = JXYWAQDJK7;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = FitnessApp/Resources/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
@@ -323,6 +330,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = JXYWAQDJK7;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = FitnessApp/Resources/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;

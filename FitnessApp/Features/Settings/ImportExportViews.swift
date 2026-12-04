@@ -28,17 +28,17 @@ struct ExportAllView: View {
 
     private func export(ext: String) {
         do {
-            let records = try model.database.getRecords()
-            guard !records.isEmpty else {
+            let context = try model.exportContext()
+            guard !context.records.isEmpty else {
                 present("提示", "没有可导出的数据。")
                 return
             }
             let url = try TempExport.makeURL(filename: "健身记录_\(DateISO.string(Date())).\(ext)")
             try Exporter.export(
-                records: records,
+                records: context.records,
                 to: url,
-                bodyWeights: try model.database.listBodyWeights(),
-                height: try model.database.getHeight()
+                bodyWeights: context.weights,
+                height: context.height
             )
             sharePayload = SharePayload(url: url)
         } catch {
@@ -48,17 +48,17 @@ struct ExportAllView: View {
 
     private func exportXLSX() {
         do {
-            let records = try model.database.getRecords()
-            guard !records.isEmpty else {
+            let context = try model.exportContext()
+            guard !context.records.isEmpty else {
                 present("提示", "没有可导出的数据。")
                 return
             }
             let url = try TempExport.makeURL(filename: "健身记录_\(DateISO.string(Date())).xlsx")
             try ExcelExport.export(
-                records: records,
+                records: context.records,
                 to: url,
-                bodyWeights: try model.database.listBodyWeights(),
-                height: try model.database.getHeight()
+                bodyWeights: context.weights,
+                height: context.height
             )
             sharePayload = SharePayload(url: url)
         } catch {
@@ -110,8 +110,7 @@ struct ImportCSVView: View {
         defer { if accessed { url.stopAccessingSecurityScopedResource() } }
         do {
             let items = try Exporter.readCSV(from: url)
-            let result = try model.database.importRecords(items, skipDuplicates: skipDuplicates)
-            model.bumpRefresh("已导入 \(result.imported) 条，跳过 \(result.skipped) 条")
+            let result = try model.importRecords(items, skipDuplicates: skipDuplicates)
             present("导入完成", "已导入 \(result.imported) 条，跳过 \(result.skipped) 条。")
         } catch {
             present("导入失败", error.localizedDescription)
@@ -127,7 +126,7 @@ struct ImportCSVView: View {
 
 enum ExcelExport {
     static func export(
-        records: [Record],
+        records: [GymBoyCore.Record],
         to path: URL,
         bodyWeights: [(String, Double)]? = nil,
         height: Double? = nil
