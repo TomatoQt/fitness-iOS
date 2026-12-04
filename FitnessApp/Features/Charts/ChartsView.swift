@@ -69,27 +69,27 @@ struct ChartsView: View {
 
     var body: some View {
         NavigationStack {
-            VStack(spacing: 0) {
-                VStack(alignment: .leading, spacing: 12) {
-                    ChartFilterBar(
-                        kind: $kind,
-                        exercise: $exercise,
-                        exercises: exercises,
-                        metric: $metric
-                    )
-                    .equatable()
-                    RangeSegmentBar(
-                        selection: $rangeLabel,
-                        options: AppConstants.rangeOptions.map(\.0)
-                    )
-                    .equatable()
-                }
-                .surfaceCard()
-                .padding(.horizontal)
-                .padding(.top, 8)
-                .padding(.bottom, 4)
+            ScrollView {
+                VStack(spacing: 0) {
+                    VStack(alignment: .leading, spacing: 12) {
+                        ChartFilterBar(
+                            kind: $kind,
+                            exercise: $exercise,
+                            exercises: exercises,
+                            metric: $metric
+                        )
+                        .equatable()
+                        RangeSegmentBar(
+                            selection: $rangeLabel,
+                            options: AppConstants.rangeOptions.map(\.0)
+                        )
+                        .equatable()
+                    }
+                    .surfaceCard()
+                    .padding(.horizontal)
+                    .padding(.top, 8)
+                    .padding(.bottom, 4)
 
-                ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
                         ChartCanvas(
                             kind: displayedKind,
@@ -108,9 +108,11 @@ struct ChartsView: View {
                         .equatable()
                         .surfaceCard()
                         .transaction { $0.disablesAnimations = true }
-                        BestsSection(bests: bests)
-                            .equatable()
-                            .surfaceCard()
+                        if kind == .trend {
+                            BestsSection(bests: bests)
+                                .equatable()
+                                .surfaceCard()
+                        }
                     }
                     .padding(.horizontal)
                     .padding(.vertical, 8)
