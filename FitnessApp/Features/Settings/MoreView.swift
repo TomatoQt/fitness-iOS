@@ -139,7 +139,30 @@ struct MoreView: View {
     var body: some View {
         NavigationStack {
             List {
+                Section("训练") {
+                    NavigationLink {
+                        BodyView()
+                    } label: {
+                        Label("身体数据", systemImage: "figure.stand")
+                    }
+                    NavigationLink {
+                        ExerciseManagerView()
+                    } label: {
+                        Label("管理动作", systemImage: "list.bullet")
+                    }
+                }
+
                 Section("数据") {
+                    NavigationLink {
+                        ExportAllView()
+                    } label: {
+                        Label("导出全部", systemImage: "square.and.arrow.up")
+                    }
+                    NavigationLink {
+                        BackupView()
+                    } label: {
+                        Label("备份与恢复", systemImage: "externaldrive")
+                    }
                     NavigationLink("从 CSV 导入") { ImportCSVView() }
                 }
 

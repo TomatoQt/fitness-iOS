@@ -11,10 +11,13 @@ struct BodyView: View {
     @State private var alertTitle = ""
     @State private var alertMessage = ""
     @State private var showAlert = false
+    @State private var heightSavedTick = 0
+    @State private var weightSavedTick = 0
+    @State private var saveFeedback = 0
+    @State private var deleteFeedback = 0
 
     var body: some View {
-        NavigationStack {
-            List {
+        List {
                 Section {
                     VStack(alignment: .leading, spacing: 10) {
                         Text("身高")
@@ -27,6 +30,11 @@ struct BodyView: View {
                                 .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                             Button("保存") { saveHeight() }
                                 .buttonStyle(AppFilledButtonStyle(prominent: true, expands: false))
+                            if heightSavedTick > 0 {
+                                Text("已保存")
+                                    .font(.caption.weight(.medium))
+                                    .foregroundStyle(.secondary)
+                            }
                         }
                     }
                     .surfaceCard()
@@ -46,6 +54,11 @@ struct BodyView: View {
                                 .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                             Button("保存 / 更新") { saveWeight() }
                                 .buttonStyle(AppFilledButtonStyle(prominent: true, expands: false))
+                            if weightSavedTick > 0 {
+                                Text("已保存")
+                                    .font(.caption.weight(.medium))
+                                    .foregroundStyle(.secondary)
+                            }
                         }
                     }
                     .surfaceCard()
@@ -54,7 +67,12 @@ struct BodyView: View {
 
                 Section("体重记录") {
                     if rows.isEmpty {
-                        Text("暂无体重数据").foregroundStyle(.secondary)
+                        HStack(spacing: 8) {
+                            Image(systemName: "scalemass")
+                                .foregroundStyle(.secondary)
+                            Text("暂无体重数据")
+                                .foregroundStyle(.secondary)
+                        }
                     } else {
                         ForEach(rows, id: \.date) { row in
                             HStack {
@@ -87,12 +105,15 @@ struct BodyView: View {
             .background(Color(.systemGroupedBackground))
             .scrollDismissesKeyboard(.immediately)
             .navigationTitle("身体数据")
+            .sensoryFeedback(.success, trigger: saveFeedback)
+            .sensoryFeedback(.warning, trigger: deleteFeedback)
             .alert(alertTitle, isPresented: $showAlert) {
                 Button("好", role: .cancel) {}
             } message: { Text(alertMessage) }
             .onAppear(perform: refresh)
             .onChange(of: model.refreshToken) { _, _ in refresh() }
-        }
+            .task(id: heightSavedTick) { await clearSavedTick($heightSavedTick) }
+            .task(id: weightSavedTick) { await clearSavedTick($weightSavedTick) }
     }
 
     private func refresh() {
@@ -124,6 +145,8 @@ struct BodyView: View {
         do {
             try model.database.setHeight(value)
             model.bumpRefresh("已保存身高")
+            saveFeedback += 1
+            heightSavedTick += 1
         } catch {
             present("失败", error.localizedDescription)
         }
@@ -138,6 +161,8 @@ struct BodyView: View {
             try model.database.setBodyWeight(DateISO.string(date), weight: value)
             weightText = ""
             model.bumpRefresh("已保存体重")
+            saveFeedback += 1
+            weightSavedTick += 1
         } catch {
             present("失败", error.localizedDescription)
         }
@@ -146,10 +171,19 @@ struct BodyView: View {
     private func delete(_ day: String) {
         do {
             try model.database.deleteBodyWeight(day)
+            deleteFeedback += 1
             model.bumpRefresh("已删除体重记录")
         } catch {
             present("失败", error.localizedDescription)
         }
+    }
+
+    private func clearSavedTick(_ tick: Binding<Int>) async {
+        guard tick.wrappedValue > 0 else { return }
+        let current = tick.wrappedValue
+        try? await Task.sleep(nanoseconds: 1_600_000_000)
+        guard !Task.isCancelled, tick.wrappedValue == current else { return }
+        tick.wrappedValue = 0
     }
 
     private func present(_ title: String, _ message: String) {

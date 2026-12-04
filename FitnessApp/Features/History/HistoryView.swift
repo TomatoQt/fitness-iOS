@@ -14,6 +14,7 @@ struct HistoryView: View {
     @State private var alertMessage = ""
     @State private var showAlert = false
     @State private var showExportPicker = false
+    @State private var deleteFeedback = 0
 
     private var dayGroups: [DayGroup] {
         var groups: [DayGroup] = []
@@ -41,7 +42,10 @@ struct HistoryView: View {
 
                 if records.isEmpty {
                     Section {
-                        Text("没有匹配的记录").foregroundStyle(.secondary)
+                        ContentUnavailableView(
+                            useStart || useEnd ? "没有匹配的记录" : "还没有训练记录",
+                            systemImage: "clock.arrow.circlepath"
+                        )
                     }
                 } else {
                     ForEach(dayGroups) { group in
@@ -83,16 +87,17 @@ struct HistoryView: View {
             .scrollContentBackground(.hidden)
             .background(Color(.systemGroupedBackground))
             .navigationTitle("历史记录")
+            .sensoryFeedback(.warning, trigger: deleteFeedback)
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
                     Button("导出筛选") { showExportPicker = true }
                         .disabled(records.isEmpty)
+                        .confirmationDialog("导出格式", isPresented: $showExportPicker) {
+                            Button("CSV") { exportFiltered(ext: "csv") }
+                            Button("JSON") { exportFiltered(ext: "json") }
+                            Button("取消", role: .cancel) {}
+                        }
                 }
-            }
-            .confirmationDialog("导出格式", isPresented: $showExportPicker) {
-                Button("CSV") { exportFiltered(ext: "csv") }
-                Button("JSON") { exportFiltered(ext: "json") }
-                Button("取消", role: .cancel) {}
             }
             .sheet(item: $sharePayload) { payload in
                 ActivityView(items: [payload.url])
@@ -122,6 +127,7 @@ struct HistoryView: View {
     private func delete(_ id: Int) {
         do {
             try model.database.deleteRecord(id)
+            deleteFeedback += 1
             model.bumpRefresh("已删除记录")
         } catch {
             alertTitle = "删除失败"

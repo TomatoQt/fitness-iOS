@@ -203,7 +203,7 @@ struct DateFilterChip: View {
         }
         .buttonStyle(.plain)
         .background {
-            DrawerAnchor(isPresented: $isOpen, preferredHeight: 456, hugContent: true) {
+            DrawerAnchor(isPresented: $isOpen, preferredHeight: 456, hugContent: true, bottomInset: 12) {
                 VStack(spacing: 8) {
                     DatePicker(caption, selection: $date, displayedComponents: .date)
                         .datePickerStyle(.graphical)
@@ -218,7 +218,7 @@ struct DateFilterChip: View {
                             isActive = false
                             isOpen = false
                         }
-                        .buttonStyle(AppTextButtonStyle())
+                        .buttonStyle(AppFilledButtonStyle(prominent: false))
                         Button("完成") {
                             isActive = true
                             isOpen = false
@@ -228,7 +228,7 @@ struct DateFilterChip: View {
                 }
                 .padding(.horizontal, 10)
                 .padding(.top, 6)
-                .padding(.bottom, 12)
+                .padding(.bottom, 4)
                 .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -241,6 +241,7 @@ private struct DrawerAnchor<Content: View>: UIViewRepresentable {
     var preferredHeight: CGFloat
     var preferUpward = false
     var hugContent = false
+    var bottomInset: CGFloat = 0
     @ViewBuilder var content: () -> Content
 
     func makeCoordinator() -> Coordinator {
@@ -263,6 +264,7 @@ private struct DrawerAnchor<Content: View>: UIViewRepresentable {
         context.coordinator.preferredHeight = preferredHeight
         context.coordinator.preferUpward = preferUpward
         context.coordinator.hugContent = hugContent
+        context.coordinator.bottomInset = bottomInset
         context.coordinator.content = AnyView(content())
         context.coordinator.sync()
     }
@@ -276,6 +278,7 @@ private struct DrawerAnchor<Content: View>: UIViewRepresentable {
         var preferredHeight: CGFloat = 0
         var preferUpward = false
         var hugContent = false
+        var bottomInset: CGFloat = 0
         var content: AnyView = AnyView(EmptyView())
         weak var probe: AnchorProbeView?
         private var container: UIView?
@@ -381,9 +384,11 @@ private struct DrawerAnchor<Content: View>: UIViewRepresentable {
             }
             let room = max(0, opensDown ? below : above)
             let wanted = hugContent ? measuredContentHeight(width: anchor.width) : preferredHeight
-            let height = min(max(wanted, 44), max(room, 44))
-            let y = opensDown ? anchor.maxY : anchor.minY - height
-            let target = CGRect(x: anchor.minX, y: y, width: anchor.width, height: height)
+            let inset = hugContent ? bottomInset : 0
+            let shellHeight = min(max(wanted + inset, 44), max(room, 44))
+            let innerHeight = max(44, shellHeight - inset)
+            let y = opensDown ? anchor.maxY : anchor.minY - shellHeight
+            let target = CGRect(x: anchor.minX, y: y, width: anchor.width, height: shellHeight)
             let collapsed = CGRect(
                 x: target.minX,
                 y: opensDown ? target.minY : target.maxY,
@@ -391,7 +396,8 @@ private struct DrawerAnchor<Content: View>: UIViewRepresentable {
                 height: 0
             )
             shell.opensDown = opensDown
-            shell.contentHeight = height
+            shell.bottomInset = inset
+            shell.contentHeight = innerHeight
             if animated {
                 isAnimating = true
                 UIView.performWithoutAnimation {
@@ -487,6 +493,7 @@ private final class DrawerShellView: UIView {
     weak var hostedView: UIView?
     var opensDown = true
     var contentHeight: CGFloat = 0
+    var bottomInset: CGFloat = 0
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -511,6 +518,11 @@ private final class DrawerShellView: UIView {
         super.layoutSubviews()
         clip.frame = bounds
         guard let hostedView else { return }
+        if bottomInset > 0 {
+            let inner = min(contentHeight, bounds.height)
+            hostedView.frame = CGRect(x: 0, y: 0, width: bounds.width, height: inner)
+            return
+        }
         let height = max(contentHeight, bounds.height)
         let y = opensDown ? 0 : bounds.height - height
         hostedView.frame = CGRect(x: 0, y: y, width: bounds.width, height: height)
