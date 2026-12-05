@@ -32,46 +32,23 @@ struct RecordView: View {
 
     var body: some View {
         NavigationStack {
-            List {
-                Section {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
                     dateBar
-                }
-                if loadError != nil {
-                    Section {
+                    if loadError != nil {
                         VStack(alignment: .leading, spacing: 12) {
                             Text("训练记录没有加载出来")
                             Button("重试", action: reload)
                         }
-                    }
-                } else if let session {
-                    if !session.hasActivePlan {
-                        Section {
-                            Text("还没有当前计划")
-                                .foregroundStyle(.secondary)
-                        }
-                    } else if session.plannedCards.isEmpty {
-                        Section {
-                            Text("计划休息日")
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                    ForEach(session.plannedCards) { card in
-                        cardSection(card, planned: true)
-                    }
-                    if !extraCards.isEmpty {
-                        Section {
-                            Text("计划外")
-                                .font(.headline)
-                        }
-                        ForEach(extraCards) { card in
-                            cardSection(card, planned: false)
-                        }
-                    }
-                    Section {
-                        Button("加动作") { showAdd = true }
+                        .notebookCard(emphasized: true)
+                    } else if let session {
+                        sessionList(session)
                     }
                 }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
             }
+            .background(Color(.systemGroupedBackground))
             .navigationTitle("记录")
             .scrollDismissesKeyboard(.immediately)
             .safeAreaInset(edge: .bottom) {
@@ -162,19 +139,52 @@ struct RecordView: View {
         (session?.plannedCards ?? []) + extraCards
     }
 
+    private func sessionList(_ session: DaySession) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if !session.hasActivePlan {
+                Text("还没有当前计划")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.secondary)
+            } else if session.plannedCards.isEmpty {
+                Text("计划休息日")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.secondary)
+            } else if let name = session.planName, !name.isEmpty {
+                Text("今日计划 · \(name)")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.secondary)
+            }
+            ForEach(session.plannedCards) { card in
+                exerciseCard(card, planned: true)
+            }
+            if !extraCards.isEmpty {
+                Text("计划外")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                ForEach(extraCards) { card in
+                    exerciseCard(card, planned: false)
+                }
+            }
+            Button("加动作") { showAdd = true }
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .buttonStyle(.plain)
+        }
+    }
+
     private var dateBar: some View {
         HStack(spacing: 0) {
             Button {
                 selectedDate = Calendar.current.date(byAdding: .day, value: -1, to: selectedDate)!
             } label: {
                 Image(systemName: "chevron.left")
-                    .frame(width: 44, height: 44)
+                    .frame(width: 36, height: 36)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("前一天")
             Button { showCalendar = true } label: {
                 Text(dateISO)
-                    .font(.headline.monospacedDigit())
+                    .font(.subheadline.weight(.semibold).monospacedDigit())
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(.plain)
@@ -182,28 +192,53 @@ struct RecordView: View {
                 selectedDate = Calendar.current.date(byAdding: .day, value: 1, to: selectedDate)!
             } label: {
                 Image(systemName: "chevron.right")
-                    .frame(width: 44, height: 44)
+                    .frame(width: 36, height: 36)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("后一天")
             Button("今天") { selectedDate = Date() }
                 .font(.subheadline.weight(.semibold))
+                .buttonStyle(.plain)
         }
+        .padding(.horizontal, 6)
+        .padding(.vertical, 2)
+        .background(Capsule().fill(Color(.tertiarySystemFill)))
     }
 
-    private func cardSection(_ card: SessionCard, planned: Bool) -> some View {
+    private func exerciseCard(_ card: SessionCard, planned: Bool) -> some View {
         let open = expanded == card.exercise
-        return Section {
-            Button {
-                toggle(card)
-            } label: {
-                Text(collapsedText(card, planned: planned))
-                    .font(.subheadline.weight(.semibold))
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .buttonStyle(.plain)
-            .swipeActions {
-                Button("删除今天", role: .destructive) { confirmDelete = card.exercise }
+        return VStack(alignment: .leading, spacing: 10) {
+            NoteSwipeRow(title: "删除今天") {
+                confirmDelete = card.exercise
+            } content: {
+                Button {
+                    toggle(card)
+                } label: {
+                    VStack(alignment: .leading, spacing: 3) {
+                        HStack(spacing: 6) {
+                            Text(card.exercise)
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(.primary)
+                            if !card.category.isEmpty {
+                                Text(card.category)
+                                    .font(.caption2.weight(.semibold))
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 2)
+                                    .background((AppConstants.categoryColors[card.category] ?? Color.gray).opacity(0.18))
+                                    .clipShape(Capsule())
+                            }
+                            Spacer(minLength: 0)
+                            Image(systemName: open ? "chevron.up" : "chevron.down")
+                                .font(.caption2.weight(.bold))
+                                .foregroundStyle(.tertiary)
+                        }
+                        Text(cardMeta(card, planned: planned))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
+                .buttonStyle(.plain)
             }
             if open {
                 if let plan = card.plan {
@@ -217,123 +252,176 @@ struct RecordView: View {
                     Text(advice.detailLine)
                         .font(.subheadline.weight(.medium))
                 }
-                let indexed = card.sets.enumerated().map { (index: $0.offset, set: $0.element) }
-                let warmups = indexed.filter { $0.set.isWarmup }
-                let working = indexed.filter { !$0.set.isWarmup }
-                ForEach(warmups, id: \.index) { item in
-                    setRow(item.set, card: card, index: item.index, extra: false)
-                        .foregroundStyle(.secondary)
-                }
-                if planned, let plan = card.plan {
-                    ForEach(0..<plan.sets, id: \.self) { slot in
-                        if slot < working.count {
-                            setRow(working[slot].set, card: card, index: working[slot].index, extra: false)
-                        } else {
-                            Text("第 \(slot + 1) 组")
-                                .foregroundStyle(.tertiary)
-                        }
-                    }
-                    ForEach(Array(working.dropFirst(plan.sets)), id: \.index) { item in
-                        setRow(item.set, card: card, index: item.index, extra: true)
-                    }
-                } else {
-                    ForEach(working, id: \.index) { item in
-                        setRow(item.set, card: card, index: item.index, extra: false)
-                    }
-                }
+                setLines(card, planned: planned)
                 inputArea(card)
+            }
+        }
+        .notebookCard(emphasized: open)
+    }
+
+    @ViewBuilder
+    private func setLines(_ card: SessionCard, planned: Bool) -> some View {
+        let indexed = card.sets.enumerated().map { (index: $0.offset, set: $0.element) }
+        let warmups = indexed.filter { $0.set.isWarmup }
+        let working = indexed.filter { !$0.set.isWarmup }
+        ForEach(warmups, id: \.index) { item in
+            dottedSet(
+                text: loggedSetLine(item.set, bodyweight: card.isBodyweight),
+                tone: .warmup,
+                onDelete: { deleteSet(card.exercise, at: item.index) }
+            )
+        }
+        if planned, let plan = card.plan {
+            ForEach(0..<plan.sets, id: \.self) { slot in
+                if slot < working.count {
+                    dottedSet(
+                        text: loggedSetLine(working[slot].set, bodyweight: card.isBodyweight),
+                        tone: .working,
+                        onDelete: { deleteSet(card.exercise, at: working[slot].index) }
+                    )
+                } else {
+                    dottedSet(text: "第 \(slot + 1) 组", tone: .empty, onDelete: nil)
+                }
+            }
+            ForEach(Array(working.dropFirst(plan.sets)), id: \.index) { item in
+                dottedSet(
+                    text: "加组  " + loggedSetLine(item.set, bodyweight: card.isBodyweight),
+                    tone: .working,
+                    onDelete: { deleteSet(card.exercise, at: item.index) }
+                )
+            }
+        } else {
+            ForEach(working, id: \.index) { item in
+                dottedSet(
+                    text: loggedSetLine(item.set, bodyweight: card.isBodyweight),
+                    tone: .working,
+                    onDelete: { deleteSet(card.exercise, at: item.index) }
+                )
             }
         }
     }
 
-    private func setRow(_ set: SetEntry, card: SessionCard, index: Int, extra: Bool) -> some View {
-        HStack {
-            if extra {
-                Text("加组")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-            }
-            Text(loggedSetLine(set, bodyweight: card.isBodyweight))
+    private func dottedSet(text: String, tone: SetDotTone, onDelete: (() -> Void)?) -> some View {
+        let row = HStack(spacing: 8) {
+            Circle()
+                .fill(tone.dot)
+                .frame(width: 8, height: 8)
+            Text(text)
+                .font(.subheadline)
+                .foregroundStyle(tone.text)
+            Spacer(minLength: 0)
         }
-        .swipeActions {
-            Button("删除", role: .destructive) { deleteSet(card.exercise, at: index) }
+        return Group {
+            if let onDelete {
+                NoteSwipeRow(title: "删除", action: onDelete) { row }
+            } else {
+                row
+            }
         }
     }
 
     private func inputArea(_ card: SessionCard) -> some View {
         let draft = draftBinding(card.exercise)
         return VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text(card.isBodyweight ? "附加重量" : "重量")
-                Button("-") { stepWeight(card, by: -1) }
-                    .buttonStyle(.bordered)
-                TextField("kg", text: draft.weight)
-                    .keyboardType(.numbersAndPunctuation)
-                    .textFieldStyle(.roundedBorder)
-                Button("+") { stepWeight(card, by: 1) }
-                    .buttonStyle(.bordered)
-                if card.isBodyweight {
-                    let weight = Double(draft.wrappedValue.weight) ?? 0
-                    Text("负荷 \(formatWeight(effectiveLoad(weight: weight, ratio: card.bwRatio, bodyWeight: session?.bodyWeight)))")
-                        .font(.caption)
+            NoteLabeledRow(label: card.isBodyweight ? "附加重量" : "重量") {
+                HStack(spacing: 6) {
+                    Button("−") { stepWeight(card, by: -1) }
+                        .buttonStyle(.plain)
+                    TextField("kg", text: draft.weight)
+                        .keyboardType(.numbersAndPunctuation)
+                        .multilineTextAlignment(.trailing)
+                        .frame(minWidth: 56)
+                    Text("kg")
                         .foregroundStyle(.secondary)
+                    Button("+") { stepWeight(card, by: 1) }
+                        .buttonStyle(.plain)
                 }
+                .noteValueChip()
             }
-            HStack {
-                Text("次数")
+            if card.isBodyweight {
+                let weight = Double(draft.wrappedValue.weight) ?? 0
+                Text("负荷 \(formatWeight(effectiveLoad(weight: weight, ratio: card.bwRatio, bodyWeight: session?.bodyWeight)))")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+            }
+            NoteLabeledRow(label: "次数") {
                 TextField("次", text: draft.reps)
                     .keyboardType(.numberPad)
-                    .textFieldStyle(.roundedBorder)
-                    .frame(width: 72)
+                    .multilineTextAlignment(.trailing)
+                    .frame(minWidth: 56)
+                    .noteValueChip()
             }
-            HStack {
-                Text("记几组")
+            NoteLabeledRow(label: "记几组") {
                 TextField("1", text: draft.count)
                     .keyboardType(.numberPad)
-                    .textFieldStyle(.roundedBorder)
-                    .frame(width: 72)
+                    .multilineTextAlignment(.trailing)
+                    .frame(minWidth: 56)
+                    .noteValueChip()
             }
-            HStack {
-                Text("RIR")
-                ForEach([nil] + (0...5).map(Optional.init), id: \.self) { value in
-                    let selected = draft.wrappedValue.rir == value
-                    Button(value.map(String.init) ?? "空") {
-                        if draft.wrappedValue.rir == value {
-                            draft.wrappedValue.rir = nil
-                        } else {
-                            draft.wrappedValue.rir = value
+            NoteLabeledRow(label: "RIR") {
+                HStack(spacing: 6) {
+                    ForEach([nil] + (0...5).map(Optional.init), id: \.self) { value in
+                        let selected = draft.wrappedValue.rir == value
+                        Button(value.map(String.init) ?? "空") {
+                            if draft.wrappedValue.rir == value {
+                                draft.wrappedValue.rir = nil
+                            } else {
+                                draft.wrappedValue.rir = value
+                            }
                         }
+                        .font(.caption.weight(.semibold))
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 6)
+                        .background(
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .fill(selected ? Color.accentColor.opacity(0.22) : Color(.tertiarySystemFill))
+                        )
+                        .buttonStyle(.plain)
                     }
-                    .font(.caption.weight(.semibold))
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 6)
-                    .background(selected ? Color.accentColor.opacity(0.2) : Color(.tertiarySystemFill))
-                    .clipShape(RoundedRectangle(cornerRadius: 8))
-                    .buttonStyle(.plain)
                 }
             }
-            Toggle("热身", isOn: draft.warmup)
-            HStack {
-                Button("记一组") { log(card) }
-                    .buttonStyle(.borderedProminent)
+            HStack(spacing: 8) {
+                Button {
+                    draft.wrappedValue.warmup.toggle()
+                } label: {
+                    Text("热身")
+                        .noteCapsule(selected: draft.wrappedValue.warmup)
+                }
+                .buttonStyle(.plain)
+                Button {
+                    log(card)
+                } label: {
+                    Text("记一组")
+                        .noteCapsule(prominent: true)
+                }
+                .buttonStyle(.plain)
                 if !card.isBodyweight {
-                    Button("配片") {
+                    Button {
                         let weight = Double(draft.wrappedValue.weight) ?? 0
                         plateRequest = PlateRequest(exercise: card.exercise, weight: weight)
+                    } label: {
+                        Text("配片")
+                            .noteCapsule()
                     }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("配片")
                 }
             }
         }
-        .padding(.vertical, 4)
     }
 
-    private func collapsedText(_ card: SessionCard, planned: Bool) -> String {
-        collapsedCardLine(
-            name: card.exercise,
-            workingSets: card.workingCount,
-            plannedSets: planned ? card.plan?.sets : nil,
-            suggestion: card.advice?.suggestionLabel
-        )
+    private func cardMeta(_ card: SessionCard, planned: Bool) -> String {
+        var parts: [String] = []
+        if planned, let plannedSets = card.plan?.sets {
+            parts.append("\(card.workingCount)/\(plannedSets) 组")
+        } else {
+            parts.append("\(card.workingCount) 组工作")
+        }
+        if let suggestion = card.advice?.suggestionLabel, !suggestion.isEmpty {
+            parts.append("建议 \(suggestion)")
+        }
+        return parts.joined(separator: " · ")
     }
 
     private func toggle(_ card: SessionCard) {
@@ -500,4 +588,32 @@ private struct PlateRequest: Identifiable {
     var exercise: String
     var weight: Double
     var id: String { exercise }
+}
+
+private enum SetDotTone {
+    case working
+    case warmup
+    case empty
+
+    var dot: Color {
+        switch self {
+        case .working:
+            return Color.accentColor
+        case .warmup:
+            return Color.primary.opacity(0.28)
+        case .empty:
+            return Color.primary.opacity(0.16)
+        }
+    }
+
+    var text: Color {
+        switch self {
+        case .working:
+            return Color.primary
+        case .warmup:
+            return Color.secondary
+        case .empty:
+            return Color(uiColor: .tertiaryLabel)
+        }
+    }
 }

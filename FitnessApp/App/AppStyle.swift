@@ -81,6 +81,24 @@ extension View {
             }
     }
 
+    /// 记录页和图表主项用的笔记卡片。展开用和 surfaceCard 相同的底色，收起更浅，细描边。
+    func notebookCard(emphasized: Bool) -> some View {
+        let fill = emphasized
+            ? Color(.secondarySystemGroupedBackground)
+            : Color(.tertiarySystemGroupedBackground)
+        let stroke = Color.primary.opacity(emphasized ? 0.16 : 0.08)
+        return padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background {
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .fill(fill)
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            .strokeBorder(stroke, lineWidth: 1)
+                    }
+            }
+    }
+
     func plainListCard() -> some View {
         listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 8, trailing: 0))
             .listRowBackground(Color.clear)

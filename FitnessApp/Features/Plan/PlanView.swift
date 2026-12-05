@@ -409,8 +409,6 @@ struct PlanDayEditor: View {
                                 .multilineTextAlignment(.trailing)
                             Text("kg")
                                 .foregroundStyle(.secondary)
-                            Button("−") { stepWeight(-1) }
-                            Button("+") { stepWeight(1) }
                         }
                     }
                     if !formError.isEmpty {
@@ -441,15 +439,6 @@ struct PlanDayEditor: View {
                 if exercise.isEmpty { exercise = exercises.first?.name ?? "" }
             }
         }
-    }
-
-    private var increment: Double {
-        exercises.first { $0.name == exercise }?.incrementKg ?? defaultIncrementKg
-    }
-
-    private func stepWeight(_ direction: Int) {
-        let current = Double(weightText) ?? 0
-        weightText = formatWeight(current + increment * Double(direction))
     }
 
     private func parsedRange() -> (Int, Int)? {

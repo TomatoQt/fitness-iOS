@@ -93,10 +93,11 @@ struct ChartsView: View {
                         PinnedLiftsSection(
                             names: pinnedNames,
                             snapshots: pinnedSnapshots,
+                            weekSets: currentWeekMuscleBars(),
                             onSelect: focusPinned,
                             onEdit: { showPinEditor = true }
                         )
-                        .surfaceCard()
+                        .notebookCard(emphasized: true)
                         .padding(.horizontal)
                         .padding(.top, 8)
                     }
@@ -171,6 +172,23 @@ struct ChartsView: View {
             .onChange(of: metric) { _, _ in scheduleDraw() }
             .onChange(of: rangeLabel) { _, _ in scheduleDraw(delayNanoseconds: 260_000_000) }
         }
+    }
+
+    private func currentWeekMuscleBars() -> [WeekMuscleBar] {
+        let start = weekStart(Date())
+        let startISO = DateISO.string(start)
+        guard let end = Calendar.current.date(byAdding: .day, value: 7, to: start) else { return [] }
+        let endISO = DateISO.string(end)
+        let weekRecords = cachedRecords.filter { record in
+            record.trainDate >= startISO && record.trainDate < endISO
+        }
+        return muscleSetTotals(records: weekRecords, muscles: muscles)
+            .filter { $0.value > 0.049 }
+            .sorted { lhs, rhs in
+                if abs(lhs.value - rhs.value) > 0.049 { return lhs.value > rhs.value }
+                return lhs.key < rhs.key
+            }
+            .map { WeekMuscleBar(name: $0.key, count: $0.value) }
     }
 
     private func focusPinned(_ name: String) {
