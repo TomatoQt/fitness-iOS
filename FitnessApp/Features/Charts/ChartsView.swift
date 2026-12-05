@@ -1,6 +1,7 @@
 import Charts
 import GymBoyCore
 import SwiftUI
+import UIKit
 
 private enum ChartKind: String, CaseIterable, Identifiable {
     case trend = "单动作进步趋势"
@@ -686,10 +687,15 @@ private struct ChartCanvas: View, Equatable {
         .chartOverlay { proxy in
             GeometryReader { geometry in
                 ZStack {
-                    Rectangle()
-                        .fill(.clear)
-                        .contentShape(Rectangle())
-                        .gesture(trendScrubGesture(proxy: proxy, geometry: geometry))
+                    TrendScrubCatcher(
+                        onScrub: { location in
+                            updateTrendGuide(at: location, proxy: proxy, geometry: geometry)
+                        },
+                        onEnd: {
+                            guideDate = nil
+                            selectedTrendIndex = nil
+                        }
+                    )
                     trendGuideOverlay(proxy: proxy, geometry: geometry, metricLabel: metricLabel)
                 }
             }
@@ -741,19 +747,6 @@ private struct ChartCanvas: View, Equatable {
             RoundedRectangle(cornerRadius: 6)
                 .stroke(Color.secondary.opacity(0.45), lineWidth: 0.5)
         }
-    }
-
-    private func trendScrubGesture(proxy: ChartProxy, geometry: GeometryProxy) -> some Gesture {
-        LongPressGesture(minimumDuration: 0.35)
-            .sequenced(before: DragGesture(minimumDistance: 0))
-            .onChanged { value in
-                guard case .second(true, let drag?) = value else { return }
-                updateTrendGuide(at: drag.location, proxy: proxy, geometry: geometry)
-            }
-            .onEnded { _ in
-                guideDate = nil
-                selectedTrendIndex = nil
-            }
     }
 
     private func updateTrendGuide(at location: CGPoint, proxy: ChartProxy, geometry: GeometryProxy) {
@@ -1140,10 +1133,329 @@ private struct WeekChartScroll: ViewModifier {
             content
                 .chartScrollableAxes(.horizontal)
                 .chartXVisibleDomain(length: 3600 * 24 * 7 * 8)
+                .background {
+                    ChartHorizontalPanGate()
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .allowsHitTesting(false)
+                }
         } else {
             content
         }
     }
+}
+
+/// 长按成功后，只有水平位移压过垂直位移才读数。竖直拖动立刻失败，外层页面 ScrollView 不用等这层手势。
+private struct TrendScrubCatcher: UIViewRepresentable {
+    var onScrub: (CGPoint) -> Void
+    var onEnd: () -> Void
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(onScrub: onScrub, onEnd: onEnd)
+    }
+
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView()
+        view.backgroundColor = .clear
+        context.coordinator.install(on: view)
+        return view
+    }
+
+    func updateUIView(_ uiView: UIView, context: Context) {
+        context.coordinator.onScrub = onScrub
+        context.coordinator.onEnd = onEnd
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: UIView, context: Context) -> CGSize? {
+        proposal.replacingUnspecifiedDimensions()
+    }
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        var onScrub: (CGPoint) -> Void
+        var onEnd: () -> Void
+        private var longPress: UILongPressGestureRecognizer?
+        private var pan: TrendScrubPan?
+        private var pressOrigin: CGPoint = .zero
+        private var pressRecognized = false
+        private var scrubbing = false
+        private var handedToScroll = false
+
+        init(onScrub: @escaping (CGPoint) -> Void, onEnd: @escaping () -> Void) {
+            self.onScrub = onScrub
+            self.onEnd = onEnd
+        }
+
+        func install(on view: UIView) {
+            guard longPress == nil, pan == nil else { return }
+            let longPress = UILongPressGestureRecognizer(target: self, action: #selector(handleLongPress(_:)))
+            longPress.minimumPressDuration = 0.35
+            longPress.cancelsTouchesInView = false
+            longPress.delaysTouchesBegan = false
+            longPress.delaysTouchesEnded = false
+            longPress.delegate = self
+
+            let pan = TrendScrubPan(target: self, action: #selector(handlePan(_:)))
+            pan.cancelsTouchesInView = false
+            pan.delaysTouchesBegan = false
+            pan.delaysTouchesEnded = false
+            pan.maximumNumberOfTouches = 1
+            pan.delegate = self
+            pan.onTouchBegan = { [weak self] in
+                self?.pressRecognized = false
+                self?.scrubbing = false
+                self?.handedToScroll = false
+            }
+            pan.onVerticalReject = { [weak self] in
+                guard let self, !self.scrubbing else { return }
+                self.handedToScroll = true
+            }
+
+            view.addGestureRecognizer(longPress)
+            view.addGestureRecognizer(pan)
+            self.longPress = longPress
+            self.pan = pan
+        }
+
+        @objc func handleLongPress(_ gesture: UILongPressGestureRecognizer) {
+            switch gesture.state {
+            case .began:
+                pressOrigin = gesture.location(in: gesture.view)
+                pressRecognized = true
+                scrubbing = false
+            case .changed:
+                guard !handedToScroll, let view = gesture.view else { return }
+                let location = gesture.location(in: view)
+                if !scrubbing {
+                    let dx = location.x - pressOrigin.x
+                    let dy = location.y - pressOrigin.y
+                    guard abs(dx) > abs(dy) else { return }
+                    scrubbing = true
+                }
+                onScrub(location)
+            case .ended, .cancelled, .failed:
+                finishPress()
+            default:
+                break
+            }
+        }
+
+        @objc func handlePan(_ gesture: UIPanGestureRecognizer) {
+            guard gesture.state == .ended || gesture.state == .cancelled || gesture.state == .failed else { return }
+            // 竖直拖动失败时长按通常还没识别，不要写 guideDate，免得把页面滚动打断。
+            guard pressRecognized || scrubbing else { return }
+            finishPress()
+        }
+
+        private func finishPress() {
+            let shouldClear = pressRecognized || scrubbing
+            pressRecognized = false
+            scrubbing = false
+            guard shouldClear else { return }
+            onEnd()
+        }
+
+        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            guard let pan, gestureRecognizer === pan else { return true }
+            if verticalDragDominates(pan) {
+                if !scrubbing { handedToScroll = true }
+                return false
+            }
+            let armed = longPress?.state == .began || longPress?.state == .changed
+            return armed && !handedToScroll
+        }
+
+        func gestureRecognizer(
+            _ gestureRecognizer: UIGestureRecognizer,
+            shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
+        ) -> Bool {
+            if gestureRecognizer === longPress || otherGestureRecognizer === longPress {
+                return true
+            }
+            return false
+        }
+
+        func gestureRecognizer(
+            _ gestureRecognizer: UIGestureRecognizer,
+            shouldBeRequiredToFailBy otherGestureRecognizer: UIGestureRecognizer
+        ) -> Bool {
+            // 长按和竖直拖动都不拦住页面滚动。只有长按后的横向读数才需要先过这层。
+            guard let pan, gestureRecognizer === pan else { return false }
+            if verticalDragDominates(pan) { return false }
+            let armed = longPress?.state == .began || longPress?.state == .changed
+            return armed
+        }
+    }
+}
+
+private final class TrendScrubPan: UIPanGestureRecognizer {
+    var onTouchBegan: (() -> Void)?
+    var onVerticalReject: (() -> Void)?
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+        onTouchBegan?()
+        super.touchesBegan(touches, with: event)
+    }
+
+    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
+        super.touchesMoved(touches, with: event)
+        guard state == .possible, let view else { return }
+        let translation = translation(in: view)
+        guard hypot(translation.x, translation.y) >= 6 else { return }
+        guard verticalDragDominates(self) else { return }
+        onVerticalReject?()
+        state = .failed
+    }
+}
+
+/// 只改图表内部那层横向 UIScrollView 的 pan，不碰外层页面 ScrollView。
+private struct ChartHorizontalPanGate: UIViewRepresentable {
+    func makeCoordinator() -> Coordinator {
+        Coordinator()
+    }
+
+    func makeUIView(context: Context) -> GateView {
+        let view = GateView()
+        view.isUserInteractionEnabled = false
+        view.backgroundColor = .clear
+        view.coordinator = context.coordinator
+        return view
+    }
+
+    func updateUIView(_ uiView: GateView, context: Context) {
+        uiView.coordinator = context.coordinator
+        context.coordinator.install(from: uiView)
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: GateView, context: Context) -> CGSize? {
+        proposal.replacingUnspecifiedDimensions()
+    }
+
+    final class GateView: UIView {
+        weak var coordinator: Coordinator?
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            coordinator?.install(from: self)
+        }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            coordinator?.install(from: self)
+        }
+    }
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        private weak var scrollView: UIScrollView?
+        private weak var originalDelegate: UIGestureRecognizerDelegate?
+        private var retryScheduled = false
+        private var retries = 0
+
+        func install(from view: UIView) {
+            if let scrollView,
+               scrollView.superview != nil,
+               scrollView.panGestureRecognizer.delegate === self {
+                return
+            }
+            if let scroll = findChartScroll(from: view) {
+                bind(scroll)
+                retries = 0
+                return
+            }
+            guard view.window != nil, !retryScheduled, retries < 6 else { return }
+            retries += 1
+            retryScheduled = true
+            DispatchQueue.main.async { [weak self, weak view] in
+                guard let self, let view else { return }
+                self.retryScheduled = false
+                self.install(from: view)
+            }
+        }
+
+        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            if let pan = gestureRecognizer as? UIPanGestureRecognizer, verticalDragDominates(pan) {
+                return false
+            }
+            return originalDelegate?.gestureRecognizerShouldBegin?(gestureRecognizer) ?? true
+        }
+
+        override func responds(to aSelector: Selector!) -> Bool {
+            if super.responds(to: aSelector) { return true }
+            return originalDelegate?.responds(to: aSelector) ?? false
+        }
+
+        override func forwardingTarget(for aSelector: Selector!) -> Any? {
+            if let originalDelegate, originalDelegate.responds(to: aSelector) {
+                return originalDelegate
+            }
+            return super.forwardingTarget(for: aSelector)
+        }
+
+        private func bind(_ scroll: UIScrollView) {
+            let pan = scroll.panGestureRecognizer
+            if pan.delegate !== self {
+                if let existing = pan.delegate, existing !== self {
+                    originalDelegate = existing
+                }
+                pan.delegate = self
+            }
+            scrollView = scroll
+        }
+
+        deinit {
+            guard let scrollView, scrollView.panGestureRecognizer.delegate === self else { return }
+            scrollView.panGestureRecognizer.delegate = originalDelegate
+        }
+
+        private func findChartScroll(from view: UIView) -> UIScrollView? {
+            var node: UIView? = view.superview
+            while let current = node {
+                if let scroll = current as? UIScrollView {
+                    // 走到祖先滚动视图时，只有图表自己的横滑层可以改。页面 ScrollView 在这里停住。
+                    return isHorizontalChartScroll(scroll) ? scroll : nil
+                }
+                if let found = overlappingHorizontalScroll(in: current, anchor: view) {
+                    return found
+                }
+                node = current.superview
+            }
+            return nil
+        }
+
+        private func overlappingHorizontalScroll(in root: UIView, anchor: UIView) -> UIScrollView? {
+            let anchorFrame = anchor.convert(anchor.bounds, to: nil)
+            guard anchorFrame.width > 1, anchorFrame.height > 1 else { return nil }
+            var queue = root.subviews
+            while !queue.isEmpty {
+                let node = queue.removeFirst()
+                if node === anchor { continue }
+                if let scroll = node as? UIScrollView, isHorizontalChartScroll(scroll) {
+                    let frame = scroll.convert(scroll.bounds, to: nil)
+                    if frame.intersects(anchorFrame) {
+                        return scroll
+                    }
+                }
+                queue.append(contentsOf: node.subviews)
+            }
+            return nil
+        }
+    }
+}
+
+private func verticalDragDominates(_ pan: UIPanGestureRecognizer) -> Bool {
+    let velocity = pan.velocity(in: pan.view)
+    if hypot(velocity.x, velocity.y) > 10 {
+        return abs(velocity.y) > abs(velocity.x)
+    }
+    let translation = pan.translation(in: pan.view)
+    return abs(translation.y) > abs(translation.x) && hypot(translation.x, translation.y) > 1
+}
+
+private func isHorizontalChartScroll(_ scroll: UIScrollView) -> Bool {
+    let width = scroll.bounds.width
+    let height = scroll.bounds.height
+    guard width > 40, height > 40 else { return false }
+    let extraWidth = scroll.contentSize.width - width
+    let extraHeight = scroll.contentSize.height - height
+    return extraWidth > 8 && extraHeight < 48
 }
 
 private struct BestsSection: View, Equatable {

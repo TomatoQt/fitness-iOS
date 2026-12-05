@@ -19,7 +19,6 @@ struct RecordView: View {
     @State private var restVisible = false
     @State private var restRemaining = 0
     @State private var restEnded = false
-    @State private var plateRequest: PlateRequest?
     @State private var confirmDelete: String?
     @State private var alertTitle = ""
     @State private var alertMessage = ""
@@ -71,11 +70,6 @@ struct RecordView: View {
             .sheet(isPresented: $showAdd) {
                 AddExerciseSheet(profiles: session?.profiles ?? []) { name in
                     addExercise(name)
-                }
-            }
-            .sheet(item: $plateRequest) { request in
-                PlateCalculatorSheet(initial: request.weight) { updated in
-                    drafts[request.exercise]?.weight = formatWeight(updated)
                 }
             }
             .alert(alertTitle, isPresented: $showAlert) {
@@ -165,10 +159,23 @@ struct RecordView: View {
                     exerciseCard(card, planned: false)
                 }
             }
-            Button("加动作") { showAdd = true }
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(.secondary)
-                .buttonStyle(.plain)
+            Button { showAdd = true } label: {
+                Text("加动作")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Color.secondary)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 10)
+                    .padding(.horizontal, 8)
+                    .background {
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .fill(Color(.tertiarySystemFill))
+                    }
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
+                    }
+            }
+            .buttonStyle(.plain)
         }
     }
 
@@ -207,7 +214,7 @@ struct RecordView: View {
 
     private func exerciseCard(_ card: SessionCard, planned: Bool) -> some View {
         let open = expanded == card.exercise
-        return VStack(alignment: .leading, spacing: 10) {
+        return VStack(alignment: .leading, spacing: 0) {
             NoteSwipeRow(title: "删除今天") {
                 confirmDelete = card.exercise
             } content: {
@@ -237,26 +244,49 @@ struct RecordView: View {
                             .foregroundStyle(.secondary)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
+                    .padding(.horizontal, 14)
+                    .padding(.top, 14)
+                    .padding(.bottom, open ? 10 : 14)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
             }
             if open {
-                if let plan = card.plan {
-                    Text(sessionTargetLine(plan))
+                VStack(alignment: .leading, spacing: 10) {
+                    if let plan = card.plan {
+                        Text(sessionTargetLine(plan))
+                            .font(.subheadline)
+                    }
+                    Text(lastPerformanceLine(date: card.lastDate, summary: card.lastSummary))
                         .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                    if let advice = card.advice {
+                        Text(advice.detailLine)
+                            .font(.subheadline.weight(.medium))
+                    }
+                    setLines(card, planned: planned)
+                    inputArea(card)
                 }
-                Text(lastPerformanceLine(date: card.lastDate, summary: card.lastSummary))
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                if let advice = card.advice {
-                    Text(advice.detailLine)
-                        .font(.subheadline.weight(.medium))
-                }
-                setLines(card, planned: planned)
-                inputArea(card)
+                .padding(.horizontal, 14)
+                .padding(.bottom, 14)
             }
         }
-        .notebookCard(emphasized: open)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background { exerciseCardChrome(open: open) }
+    }
+
+    private func exerciseCardChrome(open: Bool) -> some View {
+        let fill = open
+            ? Color(.secondarySystemGroupedBackground)
+            : Color(.tertiarySystemGroupedBackground)
+        let stroke = Color.primary.opacity(open ? 0.16 : 0.08)
+        return RoundedRectangle(cornerRadius: 16, style: .continuous)
+            .fill(fill)
+            .overlay {
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .strokeBorder(stroke, lineWidth: 1)
+            }
     }
 
     @ViewBuilder
@@ -386,27 +416,18 @@ struct RecordView: View {
                     draft.wrappedValue.warmup.toggle()
                 } label: {
                     Text("热身")
-                        .noteCapsule(selected: draft.wrappedValue.warmup)
+                        .noteCapsule(selected: draft.wrappedValue.warmup, expands: true)
                 }
                 .buttonStyle(.plain)
+                .frame(maxWidth: .infinity)
                 Button {
                     log(card)
                 } label: {
                     Text("记一组")
-                        .noteCapsule(prominent: true)
+                        .noteCapsule(prominent: true, expands: true)
                 }
                 .buttonStyle(.plain)
-                if !card.isBodyweight {
-                    Button {
-                        let weight = Double(draft.wrappedValue.weight) ?? 0
-                        plateRequest = PlateRequest(exercise: card.exercise, weight: weight)
-                    } label: {
-                        Text("配片")
-                            .noteCapsule()
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("配片")
-                }
+                .frame(maxWidth: .infinity)
             }
         }
     }
@@ -582,12 +603,6 @@ struct RecordView: View {
         alertMessage = message
         showAlert = true
     }
-}
-
-private struct PlateRequest: Identifiable {
-    var exercise: String
-    var weight: Double
-    var id: String { exercise }
 }
 
 private enum SetDotTone {
