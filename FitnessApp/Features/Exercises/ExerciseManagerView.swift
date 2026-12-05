@@ -63,11 +63,17 @@ struct ExerciseManagerView: View {
                                 .buttonStyle(.plain)
                         }
                     }
-                    TextField("公斤", text: $incrementText)
-                        .keyboardType(.decimalPad)
                 }
-                TextField("体重系数（0=非自重）", text: $bwRatioText)
-                    .keyboardType(.decimalPad)
+                LabeledContent("每次加重") {
+                    TextField("kg", text: $incrementText)
+                        .keyboardType(.decimalPad)
+                        .multilineTextAlignment(.trailing)
+                }
+                LabeledContent("体重系数") {
+                    TextField("0 为非自重", text: $bwRatioText)
+                        .keyboardType(.decimalPad)
+                        .multilineTextAlignment(.trailing)
+                }
                 HStack {
                     if editingName != nil {
                         Button("取消") { resetForm() }
