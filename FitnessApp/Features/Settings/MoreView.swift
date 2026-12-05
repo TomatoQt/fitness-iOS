@@ -90,7 +90,7 @@ struct BackupView: View {
     private func prepareFullBackup() {
         do {
             let url = try TempExport.makeURL(filename: "GymBoy完整备份_\(DateISO.string(Date())).json")
-            _ = try BackupService.saveFull(db: model.database, path: url)
+            try model.makeFullBackup(at: url)
             let data = try Data(contentsOf: url)
             backupDocument = JSONBackupDocument(data: data)
             showBackupExporter = true
@@ -107,15 +107,8 @@ struct BackupView: View {
             pendingRestoreURL = nil
         }
         do {
-            let safety = try BackupService.snapshot(
-                db: model.database,
-                backupDir: model.backupDirectory,
-                reason: "before_restore"
-            )
-            let doc = try BackupService.loadFull(path: url)
-            let count = try model.database.restore(doc)
-            model.bumpRefresh("已从完整备份恢复 \(count) 条训练记录（恢复前已备份为 \(safety.lastPathComponent)）")
-            present("恢复完成", "已恢复 \(count) 条训练记录。恢复前快照：\(safety.lastPathComponent)")
+            let restored = try model.restoreFull(from: url)
+            present("恢复完成", "已恢复 \(restored.count) 条训练记录。恢复前快照：\(restored.snapshotName)")
         } catch {
             present("恢复失败", "\(error.localizedDescription)\n\n当前数据没有被修改。")
         }
@@ -198,27 +191,7 @@ struct MoreView: View {
 
     private func loadDemo() {
         do {
-            _ = try BackupService.snapshot(
-                db: model.database,
-                backupDir: model.backupDirectory,
-                reason: "before_demo"
-            )
-            // BackupDocument 的成员初始化器对 app target 不可见，用 JSON 对象清空后写入演示数据。
-            let exercisesJSON: [[String: Any]] = defaultExercises.map {
-                ["name": $0.0, "category": $0.1, "bw_ratio": $0.2]
-            }
-            let empty: [String: Any] = [
-                "format": backupFormat,
-                "version": backupVersion,
-                "profile": [String: Any](),
-                "exercises": exercisesJSON,
-                "body_weights": [[String: Any]](),
-                "records": [[String: Any]](),
-                "plans": [[String: Any]](),
-            ]
-            _ = try model.database.restore(jsonObject: empty)
-            let count = try DemoData.populate(model.database)
-            model.bumpRefresh("已加载演示数据（\(count) 条记录）")
+            let count = try model.loadDemo()
             present("完成", "已写入 \(count) 条演示训练记录。")
         } catch {
             present("失败", error.localizedDescription)

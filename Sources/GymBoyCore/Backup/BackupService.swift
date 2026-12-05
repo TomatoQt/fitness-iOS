@@ -68,6 +68,13 @@ public enum BackupService {
         } catch {
             throw GymBoyError.message("无法读取备份文件")
         }
+        if let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+           (obj["format"] as? String) == backupFormat {
+            let version = (obj["version"] as? Int) ?? (obj["version"] as? NSNumber)?.intValue ?? 0
+            if version > backupVersion {
+                throw GymBoyError.message("该备份来自更新版本的 Gym Boy，请先升级程序")
+            }
+        }
         let decoded: BackupDocument
         do {
             decoded = try JSONDecoder().decode(BackupDocument.self, from: data)

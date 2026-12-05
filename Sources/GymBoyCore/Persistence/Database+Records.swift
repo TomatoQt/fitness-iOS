@@ -18,33 +18,135 @@ extension Database {
             throw GymBoyError.message("动作名称不能为空")
         }
         return try db.transaction {
-            let (exId, ratio) = try exerciseId(exercise, category: category)
-            let sets = try validateSets(sets, bodyweight: ratio > 0)
-            let rid: Int
-            if let recordId {
-                let changes = try db.run(
-                    "UPDATE records SET train_date = ?, exercise_id = ?, note = ? WHERE id = ?",
-                    params: [trainDate, exId, note, recordId]
-                )
-                if changes == 0 {
-                    throw GymBoyError.message("记录 #\(recordId) 不存在")
+            try writeRecord(trainDate, exercise: exercise, sets: sets, note: note, category: category, recordId: recordId)
+        }
+    }
+
+    @discardableResult
+    func writeRecord(
+        _ trainDate: String,
+        exercise: String,
+        sets: [SetEntry],
+        note: String = "",
+        category: String? = nil,
+        recordId: Int? = nil
+    ) throws -> Int {
+        let (exId, ratio) = try exerciseId(exercise, category: category)
+        let sets = try validateSets(sets, bodyweight: ratio > 0)
+        let rid: Int
+        if let recordId {
+            let changes = try db.run(
+                "UPDATE records SET train_date = ?, exercise_id = ?, note = ? WHERE id = ?",
+                params: [trainDate, exId, note, recordId]
+            )
+            if changes == 0 {
+                throw GymBoyError.message("记录 #\(recordId) 不存在")
+            }
+            try db.run("DELETE FROM sets WHERE record_id = ?", params: [recordId])
+            rid = recordId
+        } else {
+            try db.run(
+                "INSERT INTO records(train_date, exercise_id, note) VALUES (?, ?, ?)",
+                params: [trainDate, exId, note]
+            )
+            rid = db.lastInsertRowId()
+        }
+        try insertSets(sets, recordId: rid)
+        return rid
+    }
+
+    func insertSets(_ sets: [SetEntry], recordId: Int) throws {
+        for (i, s) in sets.enumerated() {
+            try db.run(
+                """
+                INSERT INTO sets(record_id, set_no, reps, weight, is_warmup, rir)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                params: [recordId, i + 1, s.reps, s.weight, s.isWarmup ? 1 : 0, s.rir as Int?]
+            )
+        }
+    }
+
+    @discardableResult
+    public func appendSets(
+        on trainDate: String,
+        exercise: String,
+        sets newSets: [SetEntry],
+        category: String? = nil
+    ) throws -> Int {
+        let trainDate = try DateISO.validate(trainDate)
+        let exercise = exercise.trimmingCharacters(in: .whitespacesAndNewlines)
+        if exercise.isEmpty {
+            throw GymBoyError.message("动作名称不能为空")
+        }
+        if newSets.isEmpty {
+            throw GymBoyError.message("至少需要一组数据")
+        }
+        return try db.transaction {
+            let existing = try getRecords(exercise: exercise, start: trainDate, end: trainDate)
+            let merged = mergeSameDayExercise(
+                existing: existing.map { DayRecordSlice(id: $0.id, note: $0.note, sets: $0.sets) },
+                incoming: newSets
+            )
+            let id = try writeRecord(
+                trainDate,
+                exercise: exercise,
+                sets: merged.sets,
+                note: merged.note,
+                category: category,
+                recordId: merged.keepId == 0 ? nil : merged.keepId
+            )
+            for extra in merged.deleteIds where extra != id {
+                try db.run("DELETE FROM records WHERE id = ?", params: [extra])
+            }
+            return id
+        }
+    }
+
+    public func removeSet(on trainDate: String, exercise: String, at index: Int) throws {
+        let trainDate = try DateISO.validate(trainDate)
+        let exercise = exercise.trimmingCharacters(in: .whitespacesAndNewlines)
+        try db.transaction {
+            let existing = try getRecords(exercise: exercise, start: trainDate, end: trainDate)
+            if existing.isEmpty {
+                throw GymBoyError.message("记录不存在")
+            }
+            let merged = mergeSameDayExercise(
+                existing: existing.map { DayRecordSlice(id: $0.id, note: $0.note, sets: $0.sets) },
+                incoming: []
+            )
+            guard merged.sets.indices.contains(index) else {
+                throw GymBoyError.message("这一组不存在")
+            }
+            var sets = merged.sets
+            sets.remove(at: index)
+            if sets.isEmpty {
+                for record in existing {
+                    try db.run("DELETE FROM records WHERE id = ?", params: [record.id])
                 }
-                try db.run("DELETE FROM sets WHERE record_id = ?", params: [recordId])
-                rid = recordId
-            } else {
-                try db.run(
-                    "INSERT INTO records(train_date, exercise_id, note) VALUES (?, ?, ?)",
-                    params: [trainDate, exId, note]
-                )
-                rid = db.lastInsertRowId()
+                return
             }
-            for (i, s) in sets.enumerated() {
-                try db.run(
-                    "INSERT INTO sets(record_id, set_no, reps, weight) VALUES (?, ?, ?, ?)",
-                    params: [rid, i + 1, s.reps, s.weight]
-                )
+            _ = try writeRecord(
+                trainDate,
+                exercise: exercise,
+                sets: sets,
+                note: merged.note,
+                recordId: merged.keepId
+            )
+            for extra in merged.deleteIds {
+                try db.run("DELETE FROM records WHERE id = ?", params: [extra])
             }
-            return rid
+        }
+    }
+
+    public func deleteExerciseDay(on trainDate: String, exercise: String) throws {
+        let trainDate = try DateISO.validate(trainDate)
+        let exercise = exercise.trimmingCharacters(in: .whitespacesAndNewlines)
+        let existing = try getRecords(exercise: exercise, start: trainDate, end: trainDate)
+        try db.transaction {
+            for record in existing {
+                try db.run("DELETE FROM records WHERE id = ?", params: [record.id])
+            }
         }
     }
 
@@ -68,12 +170,7 @@ extension Database {
             params: [trainDate, exId, note]
         )
         let recordId = db.lastInsertRowId()
-        for (i, s) in sets.enumerated() {
-            try db.run(
-                "INSERT INTO sets(record_id, set_no, reps, weight) VALUES (?, ?, ?, ?)",
-                params: [recordId, i + 1, s.reps, s.weight]
-            )
-        }
+        try insertSets(sets, recordId: recordId)
         return recordId
     }
 
@@ -84,7 +181,9 @@ extension Database {
     ) throws -> String {
         let date = try DateISO.validate(trainDate)
         let name = exercise.trimmingCharacters(in: .whitespacesAndNewlines)
-        let setsKey = sets.map { "\($0.reps):\($0.weight)" }.joined(separator: ",")
+        let setsKey = sets.map {
+            "\($0.reps):\($0.weight):\($0.isWarmup ? 1 : 0):\($0.rir.map(String.init) ?? "")"
+        }.joined(separator: ",")
         return "\(date)|\(name)|\(setsKey)"
     }
 
@@ -197,7 +296,7 @@ extension Database {
 
         let setRows = try db.query(
             """
-            SELECT s.record_id, s.reps, s.weight FROM sets s
+            SELECT s.record_id, s.reps, s.weight, s.is_warmup, s.rir FROM sets s
             JOIN records r ON r.id = s.record_id JOIN exercises e ON e.id = r.exercise_id
             \(clause) ORDER BY s.record_id, s.set_no
             """,
@@ -207,7 +306,14 @@ extension Database {
             guard let rid = row["record_id"]?.intValue,
                   let reps = row["reps"]?.intValue,
                   let weight = row["weight"]?.doubleValue else { continue }
-            records[rid]?.sets.append(SetEntry(reps: reps, weight: weight))
+            let warmup = (row["is_warmup"]?.intValue ?? 0) != 0
+            let rir: Int?
+            if let raw = row["rir"], case .null = raw {
+                rir = nil
+            } else {
+                rir = row["rir"]?.intValue
+            }
+            records[rid]?.sets.append(SetEntry(reps: reps, weight: weight, isWarmup: warmup, rir: rir))
         }
 
         if records.values.contains(where: \.isBodyweight) {

@@ -21,6 +21,8 @@ struct PlanView: View {
     @State private var showCopyWeekdays = false
     @State private var copyTargets: Set<Int> = []
     @State private var activePlanFeedback = 0
+    @State private var profiles: [Database.ExerciseProfile] = []
+    @State private var loadError: String?
 
     private var dayItems: [PlanItem] {
         week[weekday] ?? []
@@ -83,6 +85,18 @@ struct PlanView: View {
                     }
                 }
 
+                if let loadError {
+                    Section {
+                        VStack(alignment: .leading, spacing: 12) {
+                            Text("计划没有加载出来")
+                            Text(loadError)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            Button("重试", action: refresh)
+                        }
+                    }
+                }
+
                 Section("一周安排") {
                     ForEach(0..<7, id: \.self) { day in
                         let items = week[day] ?? []
@@ -125,7 +139,7 @@ struct PlanView: View {
                         get: { week[weekday] ?? [] },
                         set: { week[weekday] = $0 }
                     ),
-                    exercises: (try? model.database.exerciseDetails()) ?? [],
+                    exercises: profiles,
                     onSave: saveDay,
                     onRest: markRest,
                     onCopyToWeekdays: {
@@ -170,14 +184,18 @@ struct PlanView: View {
                         }
                         ToolbarItem(placement: .confirmationAction) {
                             Button("复制") {
-                                for day in copyTargets {
-                                    week[day] = dayItems
-                                    if let id = selectedPlanID {
-                                        try? model.database.setPlanDay(id, weekday: day, items: dayItems)
+                                do {
+                                    for day in copyTargets {
+                                        week[day] = dayItems
+                                        if let id = selectedPlanID {
+                                            try model.plans.setDay(id, weekday: day, items: dayItems)
+                                        }
                                     }
+                                    showCopyWeekdays = false
+                                    model.didChange(.plans, message: "已复制到其他工作日")
+                                } catch {
+                                    present("复制失败", error.localizedDescription)
                                 }
-                                showCopyWeekdays = false
-                                model.bumpRefresh("已复制到其他工作日")
                             }
                         }
                     }
@@ -187,20 +205,28 @@ struct PlanView: View {
                 Button("好", role: .cancel) {}
             } message: { Text(alertMessage) }
             .onAppear(perform: refresh)
-            .onChange(of: model.refreshToken) { _, _ in refresh() }
+            .onChange(of: model.planRevision) { _, _ in refresh() }
+            .onChange(of: model.exerciseRevision) { _, _ in refresh() }
+            .onChange(of: model.trainingRevision) { _, _ in refreshAdherence() }
         }
     }
 
     private func refresh() {
-        plans = (try? model.database.listPlans()) ?? []
-        activePlanID = try? model.database.activePlanId()
-        if selectedPlanID == nil {
-            selectedPlanID = activePlanID ?? plans.first?.0
-        } else if !plans.contains(where: { $0.0 == selectedPlanID }) {
-            selectedPlanID = activePlanID ?? plans.first?.0
+        do {
+            plans = try model.plans.list()
+            activePlanID = try model.plans.activeID()
+            profiles = try model.library.profiles()
+            loadError = nil
+            if selectedPlanID == nil {
+                selectedPlanID = activePlanID ?? plans.first?.0
+            } else if !plans.contains(where: { $0.0 == selectedPlanID }) {
+                selectedPlanID = activePlanID ?? plans.first?.0
+            }
+            loadPlan()
+            refreshAdherence()
+        } catch {
+            loadError = error.localizedDescription
         }
-        loadPlan()
-        refreshAdherence()
     }
 
     private func loadPlan() {
@@ -208,13 +234,17 @@ struct PlanView: View {
             week = Dictionary(uniqueKeysWithValues: (0..<7).map { ($0, []) })
             return
         }
-        week = (try? model.database.getPlanWeek(id)) ?? Dictionary(uniqueKeysWithValues: (0..<7).map { ($0, []) })
+        do {
+            week = try model.plans.week(id)
+        } catch {
+            loadError = error.localizedDescription
+        }
     }
 
     private func refreshAdherence() {
         adherenceText = ""
         guard selectedPlanID == activePlanID,
-              let result = try? activePlanAdherence(db: model.database) else { return }
+              let result = try? model.plans.adherence() else { return }
         let recent = Array(result.1.suffix(4))
         guard !recent.isEmpty else { return }
         let totals = adherenceTotals(recent)
@@ -229,9 +259,9 @@ struct PlanView: View {
 
     private func createPlan(copyFrom: Int?) {
         do {
-            let id = try model.database.createPlan(namePrompt, copyFrom: copyFrom)
+            let id = try model.plans.create(namePrompt, copyFrom: copyFrom)
             selectedPlanID = id
-            model.bumpRefresh("已创建计划")
+            model.didChange(.plans, message: "已创建计划")
             refresh()
         } catch {
             present("失败", error.localizedDescription)
@@ -241,8 +271,8 @@ struct PlanView: View {
     private func renamePlan() {
         guard let id = selectedPlanID else { return }
         do {
-            try model.database.renamePlan(id, name: namePrompt)
-            model.bumpRefresh("已重命名")
+            try model.plans.rename(id, name: namePrompt)
+            model.didChange(.plans, message: "已重命名")
             refresh()
         } catch {
             present("失败", error.localizedDescription)
@@ -252,9 +282,9 @@ struct PlanView: View {
     private func deletePlan() {
         guard let id = selectedPlanID else { return }
         do {
-            try model.database.deletePlan(id)
+            try model.plans.delete(id)
             selectedPlanID = nil
-            model.bumpRefresh("已删除计划")
+            model.didChange(.plans, message: "已删除计划")
             refresh()
         } catch {
             present("失败", error.localizedDescription)
@@ -264,9 +294,9 @@ struct PlanView: View {
     private func setActive() {
         guard let id = selectedPlanID else { return }
         do {
-            try model.database.setActivePlan(id)
+            try model.plans.setActive(id)
             activePlanFeedback += 1
-            model.bumpRefresh("已设为当前计划")
+            model.didChange(.plans, message: "已设为当前计划")
             refresh()
         } catch {
             present("失败", error.localizedDescription)
@@ -276,9 +306,9 @@ struct PlanView: View {
     private func saveDay() {
         guard let id = selectedPlanID else { return }
         do {
-            try model.database.setPlanDay(id, weekday: weekday, items: dayItems)
+            try model.plans.setDay(id, weekday: weekday, items: dayItems)
             showDayEditor = false
-            model.bumpRefresh("已保存当日安排")
+            model.didChange(.plans, message: "已保存当日安排")
             refresh()
         } catch {
             present("保存失败", error.localizedDescription)
@@ -300,15 +330,17 @@ struct PlanView: View {
 struct PlanDayEditor: View {
     let weekday: Int
     @Binding var items: [PlanItem]
-    let exercises: [(String, String, Double)]
+    let exercises: [Database.ExerciseProfile]
     let onSave: () -> Void
     let onRest: () -> Void
     let onCopyToWeekdays: () -> Void
 
     @State private var exercise = ""
     @State private var setsText = "3"
-    @State private var repsText = "8"
+    @State private var repsFromText = "8"
+    @State private var repsToText = ""
     @State private var weightText = ""
+    @State private var formError = ""
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -347,7 +379,7 @@ struct PlanDayEditor: View {
                 Section("添加动作") {
                     FilterMenuChip(
                         caption: "动作",
-                        choices: exercises.map { FilterChoice(value: $0.0, title: $0.0) },
+                        choices: exercises.map { FilterChoice(value: $0.name, title: $0.name) },
                         selection: $exercise,
                         emptyTitle: "选择动作",
                         preferUpward: true
@@ -360,8 +392,13 @@ struct PlanDayEditor: View {
                             .keyboardType(.numberPad)
                             .multilineTextAlignment(.trailing)
                     }
-                    LabeledContent("次数") {
-                        TextField("次", text: $repsText)
+                    LabeledContent("次数从") {
+                        TextField("次", text: $repsFromText)
+                            .keyboardType(.numberPad)
+                            .multilineTextAlignment(.trailing)
+                    }
+                    LabeledContent("次数到") {
+                        TextField("可空", text: $repsToText)
                             .keyboardType(.numberPad)
                             .multilineTextAlignment(.trailing)
                     }
@@ -372,12 +409,12 @@ struct PlanDayEditor: View {
                                 .multilineTextAlignment(.trailing)
                             Text("kg")
                                 .foregroundStyle(.secondary)
-                            Button("+\(formatWeight(overloadStep))") {
-                                let cur = Double(weightText) ?? 0
-                                weightText = formatWeight(cur + overloadStep)
-                            }
-                            .font(.subheadline.weight(.semibold))
                         }
+                    }
+                    if !formError.isEmpty {
+                        Text(formError)
+                            .font(.footnote)
+                            .foregroundStyle(.red)
                     }
                     Button("添加") { addItem() }
                 }
@@ -395,28 +432,54 @@ struct PlanDayEditor: View {
                     Button("关闭") { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("保存", action: onSave)
+                    Button("保存", action: commit)
                 }
             }
             .onAppear {
-                if exercise.isEmpty { exercise = exercises.first?.0 ?? "" }
+                if exercise.isEmpty { exercise = exercises.first?.name ?? "" }
             }
         }
     }
 
+    private func parsedRange() -> (Int, Int)? {
+        guard let from = Int(repsFromText), from > 0 else { return nil }
+        if repsToText.trimmingCharacters(in: .whitespaces).isEmpty {
+            return (from, from)
+        }
+        guard let to = Int(repsToText), to > 0 else { return nil }
+        return (from, to)
+    }
+
+    private func commit() {
+        if let range = parsedRange(), range.1 < range.0 {
+            formError = "次数范围不对"
+            return
+        }
+        formError = ""
+        onSave()
+    }
+
     private func addItem() {
-        guard !exercise.isEmpty,
-              let sets = Int(setsText), sets > 0,
-              let reps = Int(repsText), reps > 0 else { return }
+        guard !exercise.isEmpty, let sets = Int(setsText), sets > 0, let range = parsedRange() else {
+            formError = "请填写组数和次数"
+            return
+        }
+        if range.1 < range.0 {
+            formError = "次数范围不对"
+            return
+        }
+        formError = ""
         let weight = weightText.trimmingCharacters(in: .whitespaces).isEmpty ? nil : Double(weightText)
-        let detail = exercises.first { $0.0 == exercise }
+        let detail = exercises.first { $0.name == exercise }
         items.append(PlanItem(
             exercise: exercise,
             sets: sets,
-            reps: reps,
+            reps: range.1,
             weight: weight,
-            category: detail?.1 ?? "",
-            bwRatio: detail?.2 ?? 0
+            category: detail?.category ?? "",
+            bwRatio: detail?.bwRatio ?? 0,
+            repsMin: range.0,
+            repsMax: range.1
         ))
     }
 }

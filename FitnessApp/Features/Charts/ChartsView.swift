@@ -8,6 +8,7 @@ private enum ChartKind: String, CaseIterable, Identifiable {
     case distribution = "训练部位分布"
     case adherence = "计划完成情况"
     case body = "体重 / BMI 变化"
+    case muscle = "每周肌群组数"
     var id: String { rawValue }
 
     var shortTitle: String {
@@ -17,6 +18,7 @@ private enum ChartKind: String, CaseIterable, Identifiable {
         case .distribution: return "部位"
         case .adherence: return "计划"
         case .body: return "体重"
+        case .muscle: return "肌群"
         }
     }
 
@@ -27,6 +29,7 @@ private enum ChartKind: String, CaseIterable, Identifiable {
         case .distribution: return "chart.pie.fill"
         case .adherence: return "checklist"
         case .body: return "figure.stand"
+        case .muscle: return "figure.strengthtraining.traditional"
         }
     }
 }
@@ -49,7 +52,7 @@ struct ChartsView: View {
     @State private var displayedKind: ChartKind = .trend
     @State private var displayedMetric: Metric = .maxWeight
     @State private var bests: [PersonalBest] = []
-    @State private var cachedRecords: [Record] = []
+    @State private var cachedRecords: [GymBoyCore.Record] = []
     @State private var cachedWeights: [(String, Double)] = []
     @State private var cachedHeight: Double?
     @State private var cachedAdherenceName: String?
@@ -66,11 +69,39 @@ struct ChartsView: View {
     @State private var guideDate: Date?
     @State private var selectedTrendIndex: Int?
     @State private var drawTask: Task<Void, Never>?
+    @State private var muscles: [String: ExerciseMuscles] = [:]
+    @State private var pinnedNames: [String] = []
+    @State private var pinnedSnapshots: [PinnedLiftSnapshot] = []
+    @State private var trainingFailed = false
+    @State private var bodyFailed = false
+    @State private var showPinEditor = false
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 0) {
+                    if trainingFailed {
+                        VStack(alignment: .leading, spacing: 12) {
+                            Text("图表没有加载出来")
+                            Button("重试", action: reloadTraining)
+                        }
+                        .surfaceCard()
+                        .padding(.horizontal)
+                        .padding(.top, 8)
+                    }
+                    if !trainingFailed {
+                        PinnedLiftsSection(
+                            names: pinnedNames,
+                            snapshots: pinnedSnapshots,
+                            weekSets: currentWeekMuscleBars(),
+                            onSelect: focusPinned,
+                            onEdit: { showPinEditor = true }
+                        )
+                        .notebookCard(emphasized: true)
+                        .padding(.horizontal)
+                        .padding(.top, 8)
+                    }
+                    if !trainingFailed {
                     VStack(alignment: .leading, spacing: 12) {
                         ChartFilterBar(
                             kind: $kind,
@@ -108,6 +139,10 @@ struct ChartsView: View {
                         .equatable()
                         .surfaceCard()
                         .transaction { $0.disablesAnimations = true }
+                        if kind == .body && bodyFailed {
+                            Button("重试", action: reloadBody)
+                                .padding(.horizontal, 4)
+                        }
                         if kind == .trend {
                             BestsSection(bests: bests)
                                 .equatable()
@@ -116,12 +151,22 @@ struct ChartsView: View {
                     }
                     .padding(.horizontal)
                     .padding(.vertical, 8)
+                    }
                 }
             }
             .background(Color(.systemGroupedBackground))
             .navigationTitle("图表分析")
-            .onAppear(perform: reload)
-            .onChange(of: model.refreshToken) { _, _ in reload() }
+            .sheet(isPresented: $showPinEditor) {
+                PinnedLiftEditor(exercises: exercises, selected: pinnedNames, onSave: savePins)
+            }
+            .onAppear {
+                reloadTraining()
+                reloadBody()
+            }
+            .onChange(of: model.trainingRevision) { _, _ in reloadTraining() }
+            .onChange(of: model.exerciseRevision) { _, _ in reloadTraining() }
+            .onChange(of: model.planRevision) { _, _ in reloadAdherence() }
+            .onChange(of: model.bodyRevision) { _, _ in reloadBody() }
             .onChange(of: kind) { _, _ in scheduleDraw() }
             .onChange(of: exercise) { _, _ in scheduleDraw() }
             .onChange(of: metric) { _, _ in scheduleDraw() }
@@ -129,24 +174,88 @@ struct ChartsView: View {
         }
     }
 
-    private func reload() {
+    private func currentWeekMuscleBars() -> [WeekMuscleBar] {
+        let start = weekStart(Date())
+        let startISO = DateISO.string(start)
+        guard let end = Calendar.current.date(byAdding: .day, value: 7, to: start) else { return [] }
+        let endISO = DateISO.string(end)
+        let weekRecords = cachedRecords.filter { record in
+            record.trainDate >= startISO && record.trainDate < endISO
+        }
+        return muscleSetTotals(records: weekRecords, muscles: muscles)
+            .filter { $0.value > 0.049 }
+            .sorted { lhs, rhs in
+                if abs(lhs.value - rhs.value) > 0.049 { return lhs.value > rhs.value }
+                return lhs.key < rhs.key
+            }
+            .map { WeekMuscleBar(name: $0.key, count: $0.value) }
+    }
+
+    private func focusPinned(_ name: String) {
+        kind = .trend
+        metric = .best1RM
+        exercise = name
+    }
+
+    private func savePins(_ names: [String]) {
+        do {
+            try model.charts.setPinned(names)
+            pinnedNames = names
+            pinnedSnapshots = pinnedLiftSnapshots(records: cachedRecords, names: names)
+            showPinEditor = false
+        } catch {
+            trainingFailed = false
+        }
+    }
+
+    private func reloadTraining() {
         drawTask?.cancel()
-        exercises = (try? model.database.exercisesWithRecords()) ?? []
-        if exercise.isEmpty || !exercises.contains(exercise) {
-            exercise = exercises.first ?? ""
+        do {
+            let data = try model.charts.loadTraining()
+            cachedRecords = data.records
+            exercises = data.exerciseNames
+            muscles = data.muscles
+            pinnedNames = data.pinnedNames
+            pinnedSnapshots = data.pinned
+            cachedAdherenceName = data.adherenceName
+            cachedAdherence = data.adherence
+            bests = personalBests(cachedRecords)
+            trainingFailed = false
+            if exercise.isEmpty || !exercises.contains(exercise) {
+                exercise = exercises.first ?? ""
+            }
+            draw()
+        } catch {
+            trainingFailed = true
         }
-        cachedRecords = (try? model.database.getRecords()) ?? []
-        bests = personalBests(cachedRecords)
-        cachedHeight = try? model.database.getHeight()
-        cachedWeights = (try? model.database.listBodyWeights()) ?? []
-        if let result = try? activePlanAdherence(db: model.database) {
-            cachedAdherenceName = result.0
-            cachedAdherence = result.1
-        } else {
-            cachedAdherenceName = nil
-            cachedAdherence = []
+    }
+
+    private func reloadAdherence() {
+        do {
+            if let result = try model.charts.loadAdherence() {
+                cachedAdherenceName = result.0
+                cachedAdherence = result.1
+            } else {
+                cachedAdherenceName = nil
+                cachedAdherence = []
+            }
+            if kind == .adherence { draw() }
+        } catch {
+            trainingFailed = true
         }
-        draw()
+    }
+
+    private func reloadBody() {
+        do {
+            let data = try model.charts.loadBody()
+            cachedWeights = data.weights
+            cachedHeight = data.height
+            bodyFailed = false
+            if kind == .body { draw() }
+        } catch {
+            bodyFailed = true
+            if kind == .body { draw() }
+        }
     }
 
     /// 时间范围的胶囊大约滑 220ms。图表如果在这段时间里重绘，主线程会把滑动打掉，所以等滑动结束后再提交数据。
@@ -176,7 +285,7 @@ struct ChartsView: View {
         return Calendar.current.date(byAdding: .day, value: -days, to: Date())
     }
 
-    private func filteredRecords(exerciseOnly: Bool) -> [Record] {
+    private func filteredRecords(exerciseOnly: Bool) -> [GymBoyCore.Record] {
         let name = exerciseOnly ? exercise.nilIfEmpty : nil
         let start = selectedRangeStart().map(DateISO.string)
         return cachedRecords.filter { record in
@@ -231,6 +340,12 @@ struct ChartsView: View {
             distribution = setsByCategory(filteredRecords(exerciseOnly: false))
             tip = distribution.isEmpty ? "该时间范围内没有数据" : "按组数统计的训练部位分布"
 
+        case .muscle:
+            let records = filteredRecords(exerciseOnly: false)
+            let result = weeklyMuscleSets(records: records, muscles: muscles)
+            weeklyBars = makeWeeklyBars(weeks: result.weeks, series: result.series)
+            tip = result.weeks.isEmpty ? "该时间范围内没有数据" : "按主肌群计 1 组、副肌群计 0.5 组"
+
         case .adherence:
             if let name = cachedAdherenceName {
                 adherenceName = name
@@ -247,6 +362,11 @@ struct ChartsView: View {
             }
 
         case .body:
+            if bodyFailed {
+                bodyPoints = []
+                tip = "身体数据没有加载出来"
+                break
+            }
             let days = AppConstants.rangeOptions.first { $0.0 == rangeLabel }?.1
             let filtered = cachedWeights.filter { day, _ in
                 guard let days, let parsed = DateISO.parse(day) else { return true }
@@ -479,6 +599,8 @@ private struct ChartCanvas: View, Equatable {
             return adherence.isEmpty
         case .body:
             return bodyPoints.isEmpty
+        case .muscle:
+            return weeklyBars.isEmpty
         }
     }
 
@@ -516,6 +638,8 @@ private struct ChartCanvas: View, Equatable {
             adherenceChart
         case .body:
             bodyChart
+        case .muscle:
+            weeklyChart
         }
     }
 
@@ -699,7 +823,7 @@ private struct ChartCanvas: View, Equatable {
                 let total = totals[bar.week] ?? 0
                 BarMark(
                     x: .value("周", bar.week),
-                    y: .value("容量", bar.value)
+                    y: .value(kind == .muscle ? "组" : "容量", bar.value)
                 )
                 .foregroundStyle(by: .value("部位", bar.category))
                 .annotation(position: .overlay) {

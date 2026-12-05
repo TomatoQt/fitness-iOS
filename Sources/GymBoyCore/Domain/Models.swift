@@ -1,8 +1,8 @@
 import Foundation
 
-public let schemaVersion = 1
+public let schemaVersion = 2
 public let backupFormat = "gym-boy-backup"
-public let backupVersion = 1
+public let backupVersion = 2
 public let maxBwRatio = 1.5
 public let overloadStep = 2.5
 
@@ -23,10 +23,14 @@ public let defaultExercises: [(String, String, Double)] = [
 public struct SetEntry: Hashable, Codable, Sendable {
     public var reps: Int
     public var weight: Double
+    public var isWarmup: Bool
+    public var rir: Int?
 
-    public init(reps: Int, weight: Double) {
+    public init(reps: Int, weight: Double, isWarmup: Bool = false, rir: Int? = nil) {
         self.reps = reps
         self.weight = weight
+        self.isWarmup = isWarmup
+        self.rir = rir
     }
 }
 
@@ -35,14 +39,18 @@ public struct SetGroup: Hashable, Sendable {
     public var reps: Int
     public var weight: Double
     public var count: Int
+    public var isWarmup: Bool
+    public var rir: Int?
 
-    public init(reps: Int, weight: Double, count: Int) {
+    public init(reps: Int, weight: Double, count: Int, isWarmup: Bool = false, rir: Int? = nil) {
         self.reps = reps
         self.weight = weight
         self.count = count
+        self.isWarmup = isWarmup
+        self.rir = rir
     }
 
-    public var entry: SetEntry { SetEntry(reps: reps, weight: weight) }
+    public var entry: SetEntry { SetEntry(reps: reps, weight: weight, isWarmup: isWarmup, rir: rir) }
 }
 
 public func groupSets(_ sets: [SetEntry]) -> [SetGroup] {
@@ -54,7 +62,9 @@ public func groupSets(_ sets: [SetEntry]) -> [SetGroup] {
         }
         counts[set, default: 0] += 1
     }
-    return order.map { SetGroup(reps: $0.reps, weight: $0.weight, count: counts[$0] ?? 0) }
+    return order.map {
+        SetGroup(reps: $0.reps, weight: $0.weight, count: counts[$0] ?? 0, isWarmup: $0.isWarmup, rir: $0.rir)
+    }
 }
 
 public func expandSetGroups(_ groups: [SetGroup]) -> [SetEntry] {
@@ -66,10 +76,13 @@ public func expandSetGroups(_ groups: [SetGroup]) -> [SetEntry] {
 public struct PlanItem: Hashable, Sendable {
     public var exercise: String
     public var sets: Int
+    /// 与 repsMax 相同，方便仍按单一次数读取的路径。
     public var reps: Int
     public var weight: Double?
     public var category: String
     public var bwRatio: Double
+    public var repsMin: Int
+    public var repsMax: Int
 
     public init(
         exercise: String,
@@ -77,20 +90,27 @@ public struct PlanItem: Hashable, Sendable {
         reps: Int,
         weight: Double? = nil,
         category: String = "",
-        bwRatio: Double = 0
+        bwRatio: Double = 0,
+        repsMin: Int? = nil,
+        repsMax: Int? = nil
     ) {
+        let lower = repsMin ?? reps
+        let upper = repsMax ?? reps
         self.exercise = exercise
         self.sets = sets
-        self.reps = reps
+        self.reps = upper
         self.weight = weight
         self.category = category
         self.bwRatio = bwRatio
+        self.repsMin = lower
+        self.repsMax = upper
     }
 
     public var isBodyweight: Bool { bwRatio > 0 }
 
     public func describe() -> String {
-        var text = "\(sets)组×\(reps)次"
+        let repsText = repsMax > repsMin ? "\(repsMin)–\(repsMax)次" : "\(repsMin)次"
+        var text = "\(sets)组×\(repsText)"
         if let weight {
             text += " \(describeWeight(weight, bodyweight: isBodyweight))"
         }
@@ -129,26 +149,27 @@ public struct Record: Identifiable, Sendable {
     }
 
     public var isBodyweight: Bool { bwRatio > 0 }
+    public var workingSets: [SetEntry] { sets.filter { !$0.isWarmup } }
 
     public func load(_ set: SetEntry) -> Double {
         if !isBodyweight { return set.weight }
         return max(0, (bodyWeight ?? 0) * bwRatio + set.weight)
     }
 
-    public var setCount: Int { sets.count }
-    public var totalReps: Int { sets.reduce(0) { $0 + $1.reps } }
+    public var setCount: Int { workingSets.count }
+    public var totalReps: Int { workingSets.reduce(0) { $0 + $1.reps } }
 
     public var maxWeight: Double {
-        let value = sets.map(load).max() ?? 0
+        let value = workingSets.map(load).max() ?? 0
         return isBodyweight ? (value * 10).rounded() / 10 : value
     }
 
     public var volume: Double {
-        sets.reduce(0) { $0 + Double($1.reps) * load($1) }
+        workingSets.reduce(0) { $0 + Double($1.reps) * load($1) }
     }
 
     public var best1RM: Double {
-        sets.map { estimate1RM(weight: load($0), reps: $0.reps) }.max() ?? 0
+        workingSets.map { estimate1RM(weight: load($0), reps: $0.reps) }.max() ?? 0
     }
 
     public func summary() -> String {
@@ -160,7 +181,12 @@ public struct Record: Identifiable, Sendable {
             while j + 1 < sets.count && sets[j + 1] == current {
                 j += 1
             }
-            var text = "\(describeWeight(current.weight, bodyweight: isBodyweight))×\(current.reps)"
+            var text = ""
+            if current.isWarmup { text += "热身 " }
+            text += "\(describeWeight(current.weight, bodyweight: isBodyweight))×\(current.reps)"
+            if let rir = current.rir {
+                text += " RIR\(rir)"
+            }
             if j > i {
                 text += "×\(j - i + 1)组"
             }

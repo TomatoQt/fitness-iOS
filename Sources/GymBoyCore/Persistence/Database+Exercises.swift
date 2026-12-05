@@ -3,21 +3,72 @@ import Foundation
 extension Database {
     // MARK: - Exercises
 
-    public func exerciseDetails() throws -> [(String, String, Double)] {
-        let rows = try db.query("SELECT name, category, bw_ratio FROM exercises")
+    public struct ExerciseProfile: Equatable, Sendable {
+        public var name: String
+        public var category: String
+        public var bwRatio: Double
+        public var incrementKg: Double
+        public var primaryMuscle: String
+        public var secondaryMuscle: String?
+
+        public init(
+            name: String,
+            category: String,
+            bwRatio: Double,
+            incrementKg: Double,
+            primaryMuscle: String,
+            secondaryMuscle: String?
+        ) {
+            self.name = name
+            self.category = category
+            self.bwRatio = bwRatio
+            self.incrementKg = incrementKg
+            self.primaryMuscle = primaryMuscle
+            self.secondaryMuscle = secondaryMuscle
+        }
+
+        public var muscles: ExerciseMuscles {
+            ExerciseMuscles(primary: primaryMuscle, secondary: secondaryMuscle)
+        }
+    }
+
+    public func exerciseProfiles() throws -> [ExerciseProfile] {
+        let rows = try db.query(
+            """
+            SELECT name, category, bw_ratio, increment_kg, primary_muscle, secondary_muscle
+            FROM exercises
+            """
+        )
         let order = Dictionary(uniqueKeysWithValues: categories.enumerated().map { ($1, $0) })
-        return rows.compactMap { row -> (String, String, Double)? in
+        return rows.compactMap { row -> ExerciseProfile? in
             guard let name = row["name"]?.textValue,
                   let category = row["category"]?.textValue,
                   let ratio = row["bw_ratio"]?.doubleValue else { return nil }
-            return (name, category, ratio)
+            let secondary: String?
+            if let value = row["secondary_muscle"], case .null = value {
+                secondary = nil
+            } else {
+                secondary = row["secondary_muscle"]?.textValue
+            }
+            return ExerciseProfile(
+                name: name,
+                category: category,
+                bwRatio: ratio,
+                incrementKg: row["increment_kg"]?.doubleValue ?? defaultIncrementKg,
+                primaryMuscle: row["primary_muscle"]?.textValue ?? "",
+                secondaryMuscle: secondary.flatMap { $0.isEmpty ? nil : $0 }
+            )
         }
         .sorted { a, b in
-            let oa = order[a.1] ?? order.count
-            let ob = order[b.1] ?? order.count
+            let oa = order[a.category] ?? order.count
+            let ob = order[b.category] ?? order.count
             if oa != ob { return oa < ob }
-            return a.0 < b.0
+            return a.name < b.name
         }
+    }
+
+    public func exerciseDetails() throws -> [(String, String, Double)] {
+        try exerciseProfiles().map { ($0.name, $0.category, $0.bwRatio) }
     }
 
     public func listExercises() throws -> [(String, String)] {
@@ -53,7 +104,14 @@ extension Database {
         return rows.first?["bw_ratio"]?.doubleValue ?? 0
     }
 
-    public func addExercise(_ name: String, category: String = "其他", bwRatio: Double = 0) throws {
+    public func addExercise(
+        _ name: String,
+        category: String = "其他",
+        bwRatio: Double = 0,
+        incrementKg: Double = defaultIncrementKg,
+        primaryMuscle: String? = nil,
+        secondaryMuscle: String? = nil
+    ) throws {
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         if name.isEmpty {
             throw GymBoyError.message("动作名称不能为空")
@@ -61,14 +119,22 @@ extension Database {
         if bwRatio < 0 || bwRatio > maxBwRatio {
             throw GymBoyError.message("体重系数应在 0 ~ \(formatWeight(maxBwRatio)) 之间")
         }
+        let increment = try validateIncrementKg(incrementKg)
+        let category = category.isEmpty ? "其他" : category
+        let primary = primaryMuscle ?? defaultPrimaryMuscle(name: name, category: category)
+        let secondary = secondaryMuscle ?? (primaryMuscle == nil ? builtinExerciseMuscles[name]?.secondary : nil)
         _ = try db.transaction {
             try db.run(
                 """
-                INSERT INTO exercises(name, category, bw_ratio) VALUES (?, ?, ?)
+                INSERT INTO exercises(name, category, bw_ratio, increment_kg, primary_muscle, secondary_muscle)
+                VALUES (?, ?, ?, ?, ?, ?)
                 ON CONFLICT(name) DO UPDATE SET category = excluded.category,
-                                                bw_ratio = excluded.bw_ratio
+                                                bw_ratio = excluded.bw_ratio,
+                                                increment_kg = excluded.increment_kg,
+                                                primary_muscle = excluded.primary_muscle,
+                                                secondary_muscle = excluded.secondary_muscle
                 """,
-                params: [name, category.isEmpty ? "其他" : category, bwRatio]
+                params: [name, category, bwRatio, increment, primary, secondary as String?]
             )
         }
     }
@@ -94,7 +160,11 @@ extension Database {
         newName: String,
         category: String,
         bwRatio: Double,
-        merge: Bool = false
+        merge: Bool = false,
+        incrementKg: Double? = nil,
+        primaryMuscle: String? = nil,
+        secondaryMuscle: String? = nil,
+        updateSecondary: Bool = false
     ) throws {
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let newName = newName.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -104,9 +174,26 @@ extension Database {
         if bwRatio < 0 || bwRatio > maxBwRatio {
             throw GymBoyError.message("体重系数应在 0 ~ \(formatWeight(maxBwRatio)) 之间")
         }
-        let sourceRows = try db.query("SELECT id FROM exercises WHERE name = ?", params: [name])
-        guard let sourceId = sourceRows.first?["id"]?.intValue else {
+        let increment = try incrementKg.map(validateIncrementKg)
+        let sourceRows = try db.query(
+            """
+            SELECT id, increment_kg, primary_muscle, secondary_muscle
+            FROM exercises WHERE name = ?
+            """,
+            params: [name]
+        )
+        guard let source = sourceRows.first, let sourceId = source["id"]?.intValue else {
             throw GymBoyError.message("动作“\(name)”不存在")
+        }
+        let keptIncrement = increment ?? source["increment_kg"]?.doubleValue ?? defaultIncrementKg
+        let keptPrimary = primaryMuscle ?? source["primary_muscle"]?.textValue ?? ""
+        let keptSecondary: String?
+        if updateSecondary {
+            keptSecondary = secondaryMuscle.flatMap { $0.isEmpty ? nil : $0 }
+        } else if let value = source["secondary_muscle"], case .null = value {
+            keptSecondary = nil
+        } else {
+            keptSecondary = source["secondary_muscle"]?.textValue
         }
         let targetRows = try db.query("SELECT id FROM exercises WHERE name = ?", params: [newName])
         let targetId = targetRows.first?["id"]?.intValue
@@ -122,11 +209,28 @@ extension Database {
                     )
                 }
                 try db.run("DELETE FROM exercises WHERE id = ?", params: [sourceId])
+                try renamePinnedLift(from: name, to: newName)
             } else {
                 try db.run(
-                    "UPDATE exercises SET name = ?, category = ?, bw_ratio = ? WHERE id = ?",
-                    params: [newName, category.isEmpty ? "其他" : category, bwRatio, sourceId]
+                    """
+                    UPDATE exercises
+                    SET name = ?, category = ?, bw_ratio = ?, increment_kg = ?,
+                        primary_muscle = ?, secondary_muscle = ?
+                    WHERE id = ?
+                    """,
+                    params: [
+                        newName,
+                        category.isEmpty ? "其他" : category,
+                        bwRatio,
+                        keptIncrement,
+                        keptPrimary,
+                        keptSecondary as String?,
+                        sourceId,
+                    ]
                 )
+                if name != newName {
+                    try renamePinnedLift(from: name, to: newName)
+                }
             }
         }
     }
@@ -155,6 +259,7 @@ extension Database {
         }
         _ = try db.transaction {
             try db.run("DELETE FROM exercises WHERE name = ?", params: [name])
+            try removePinnedLift(name)
         }
     }
 
@@ -171,9 +276,18 @@ extension Database {
             }
             return (id, ratio)
         }
+        let categoryName = category ?? "其他"
         try db.run(
-            "INSERT INTO exercises(name, category) VALUES (?, ?)",
-            params: [name, category ?? "其他"]
+            """
+            INSERT INTO exercises(name, category, bw_ratio, increment_kg, primary_muscle)
+            VALUES (?, ?, 0, ?, ?)
+            """,
+            params: [
+                name,
+                categoryName,
+                defaultIncrementKg,
+                defaultPrimaryMuscle(name: name, category: categoryName),
+            ]
         )
         return (db.lastInsertRowId(), 0)
     }
