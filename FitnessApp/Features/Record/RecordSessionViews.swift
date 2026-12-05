@@ -47,96 +47,6 @@ struct RestTimerBar: View {
     }
 }
 
-struct PlateCalculatorSheet: View {
-    let initial: Double
-    var onApply: (Double) -> Void
-
-    @Environment(\.dismiss) private var dismiss
-    @AppStorage("gymboy.barbellKg") private var barKg = defaultBarbellKg
-    @State private var targetText: String
-    @State private var didApply = false
-
-    init(initial: Double, onApply: @escaping (Double) -> Void) {
-        self.initial = initial
-        self.onApply = onApply
-        _targetText = State(initialValue: formatWeight(initial))
-    }
-
-    var body: some View {
-        NavigationStack {
-            VStack(alignment: .leading, spacing: 16) {
-                Text("按杠铃总重量计算，含杠铃杆。哑铃和固定器械不用这个。")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                HStack {
-                    Text("目标总重量")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                    Spacer(minLength: 12)
-                    TextField("kg", text: $targetText)
-                        .keyboardType(.decimalPad)
-                        .multilineTextAlignment(.trailing)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
-                        .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                        .frame(maxWidth: 120)
-                    Text("kg")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                }
-                HStack(spacing: 8) {
-                    barPill(20)
-                    barPill(15)
-                }
-                Text(resultText)
-                    .font(.title3.weight(.semibold))
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                Spacer()
-            }
-            .padding()
-            .navigationTitle("配片")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("关闭") { dismiss() }
-                }
-            }
-            .onDisappear(perform: applyIfNeeded)
-        }
-        .presentationDetents([.medium])
-    }
-
-    private func barPill(_ kilograms: Double) -> some View {
-        let selected = abs(barKg - kilograms) < 0.1
-        return Button {
-            barKg = kilograms
-        } label: {
-            Text("杆 \(formatWeight(kilograms)) kg")
-                .font(.subheadline.weight(.semibold))
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
-                .foregroundStyle(selected ? Color.white : Color.primary)
-                .background(Capsule().fill(selected ? Color.accentColor : Color(.tertiarySystemFill)))
-        }
-        .buttonStyle(.plain)
-    }
-
-    private var resultText: String {
-        guard let target = Double(targetText.trimmingCharacters(in: .whitespaces)) else {
-            return "请输入目标重量"
-        }
-        return plateLoadText(targetKg: target, barKg: barKg)
-    }
-
-    private func applyIfNeeded() {
-        guard !didApply else { return }
-        didApply = true
-        guard let value = Double(targetText.trimmingCharacters(in: .whitespaces)),
-              abs(value - initial) > 1e-9 else { return }
-        onApply(value)
-    }
-}
-
 struct AddExerciseSheet: View {
     let profiles: [Database.ExerciseProfile]
     var onPick: (String) -> Void
@@ -255,11 +165,12 @@ extension View {
             .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 
-    func noteCapsule(prominent: Bool = false, selected: Bool = false) -> some View {
+    func noteCapsule(prominent: Bool = false, selected: Bool = false, expands: Bool = false) -> some View {
         font(.subheadline.weight(.semibold))
             .padding(.horizontal, 14)
             .padding(.vertical, 8)
             .foregroundStyle(prominent || selected ? Color.white : Color.primary)
+            .frame(maxWidth: expands ? .infinity : nil)
             .background {
                 Capsule().fill(prominent || selected ? Color.accentColor : Color(.tertiarySystemFill))
             }

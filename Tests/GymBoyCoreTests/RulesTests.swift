@@ -229,21 +229,11 @@ final class RulesTests: XCTestCase {
         XCTAssertEqual(setsByCategory([dead]).first?.1, 2)
     }
 
-    func testPlateLoad() {
-        XCTAssertEqual(plateLoad(targetKg: 60, barKg: 20), .plates(perSideKg: 20, plates: [20]))
-        XCTAssertEqual(plateLoadText(targetKg: 60, barKg: 20), "每侧 20 kg：20")
-        XCTAssertEqual(plateLoad(targetKg: 50, barKg: 20), .plates(perSideKg: 15, plates: [15]))
-        XCTAssertEqual(plateLoad(targetKg: 62.5, barKg: 20), .plates(perSideKg: 21.25, plates: [20, 1.25]))
-        XCTAssertEqual(plateLoadText(targetKg: 62.5, barKg: 20), "每侧 21.25 kg：20 + 1.25")
-        XCTAssertEqual(plateLoad(targetKg: 15, barKg: 20), .lighterThanBar)
-        XCTAssertEqual(plateLoadText(targetKg: 15, barKg: 20), "目标轻于杠铃杆，不用加片，或改用更轻的杆")
-        XCTAssertEqual(plateLoad(targetKg: 61, barKg: 20), .cannotMatch(perSideKg: 20.5))
-        XCTAssertEqual(plateLoadText(targetKg: 61, barKg: 20), "每侧 20.5 kg，现有杠铃片无法配齐")
+    func testRestBounds() {
         XCTAssertEqual(clampedRestSeconds(0), 15)
         XCTAssertEqual(clampedRestSeconds(90), 90)
         XCTAssertEqual(clampedRestSeconds(400), 300)
         XCTAssertEqual(defaultRestSeconds, 90)
-        XCTAssertEqual(defaultBarbellKg, 20)
     }
 
     func testPlanTargetLineAndCollapsedSuggestion() {

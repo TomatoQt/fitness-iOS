@@ -1,7 +1,6 @@
 import Foundation
 
 public let defaultRestSeconds = 90
-public let defaultBarbellKg = 20.0
 public let minRestSeconds = 15
 public let maxRestSeconds = 5 * 60
 
@@ -237,57 +236,6 @@ private func addMuscleSets(
     totals[spec.primary, default: 0] += count
     if let secondary = spec.secondary, !secondary.isEmpty {
         totals[secondary, default: 0] += count * 0.5
-    }
-}
-
-public enum PlateLoad: Equatable, Sendable {
-    case plates(perSideKg: Double, plates: [Double])
-    case lighterThanBar
-    case cannotMatch(perSideKg: Double)
-}
-
-public let plateDenominations: [Double] = [25, 20, 15, 10, 5, 2.5, 1.25]
-
-public func plateLoad(targetKg: Double, barKg: Double) -> PlateLoad {
-    if targetKg + 1e-9 < barKg {
-        return .lighterThanBar
-    }
-    let perSide = (targetKg - barKg) / 2
-    let units = perSide / 0.25
-    let rounded = units.rounded()
-    if abs(units - rounded) > 1e-6 || Int(rounded) % 5 != 0 {
-        return .cannotMatch(perSideKg: perSide)
-    }
-    var left = Int(rounded)
-    if left == 0 {
-        return .plates(perSideKg: 0, plates: [])
-    }
-    let denomUnits = [100, 80, 60, 40, 20, 10, 5]
-    var plates: [Double] = []
-    for (unit, kg) in zip(denomUnits, plateDenominations) {
-        while left >= unit {
-            plates.append(kg)
-            left -= unit
-        }
-    }
-    if left != 0 {
-        return .cannotMatch(perSideKg: perSide)
-    }
-    return .plates(perSideKg: Double(Int(rounded)) * 0.25, plates: plates)
-}
-
-public func plateLoadText(targetKg: Double, barKg: Double) -> String {
-    switch plateLoad(targetKg: targetKg, barKg: barKg) {
-    case .plates(let perSide, let plates):
-        if plates.isEmpty {
-            return "每侧 \(formatWeight(perSide)) kg"
-        }
-        let list = plates.map(formatWeight).joined(separator: " + ")
-        return "每侧 \(formatWeight(perSide)) kg：\(list)"
-    case .lighterThanBar:
-        return "目标轻于杠铃杆，不用加片，或改用更轻的杆"
-    case .cannotMatch(let perSide):
-        return "每侧 \(formatWeight(perSide)) kg，现有杠铃片无法配齐"
     }
 }
 
