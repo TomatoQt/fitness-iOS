@@ -9,44 +9,6 @@ struct SetDraft: Equatable {
     var warmup = false
 }
 
-struct RestTimerBar: View {
-    let remaining: Int
-    var onAdjust: (Int) -> Void
-    var onSkip: () -> Void
-
-    var body: some View {
-        HStack(spacing: 10) {
-            Text(remaining == 0 ? "休息结束" : "休息 \(clock(remaining))")
-                .font(.subheadline.monospacedDigit().weight(.semibold))
-                .frame(maxWidth: .infinity, alignment: .leading)
-            restButton("-15") { onAdjust(-15) }
-            restButton("+15") { onAdjust(15) }
-            restButton("跳过", action: onSkip)
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 12)
-        .background {
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(Color(.secondarySystemFill))
-        }
-        .padding(.horizontal, 16)
-        .padding(.bottom, 8)
-    }
-
-    private func restButton(_ title: String, action: @escaping () -> Void) -> some View {
-        Button(title, action: action)
-            .font(.subheadline.weight(.semibold))
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
-            .background(Color(.tertiarySystemFill), in: Capsule())
-            .buttonStyle(.appPlain)
-    }
-
-    private func clock(_ seconds: Int) -> String {
-        String(format: "%02d:%02d", max(0, seconds) / 60, max(0, seconds) % 60)
-    }
-}
-
 struct AddExerciseSheet: View {
     let profiles: [Database.ExerciseProfile]
     var onPick: (String) -> Void

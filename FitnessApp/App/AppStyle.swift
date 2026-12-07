@@ -576,13 +576,14 @@ private extension Notification.Name {
     static let filterDrawerOpened = Notification.Name("filterDrawerOpened")
 }
 
-/// Soft impact for everyday taps. Prefer wiring this through shared `ButtonStyle`s.
+/// Light impact for everyday taps. Prefer wiring this through shared `ButtonStyle`s,
+/// or call `lightTap()` directly inside the button action when styles are customized.
 enum AppHaptics {
-    private static let soft = UIImpactFeedbackGenerator(style: .soft)
+    private static let light = UIImpactFeedbackGenerator(style: .light)
 
     static func lightTap() {
-        soft.prepare()
-        soft.impactOccurred(intensity: 0.4)
+        light.prepare()
+        light.impactOccurred(intensity: 0.55)
     }
 
     static func action(_ work: @escaping () -> Void) -> () -> Void {
@@ -599,6 +600,7 @@ struct AppPlainButtonStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
+            .opacity(configuration.isPressed ? 0.72 : 1)
             .onChange(of: configuration.isPressed) { _, pressed in
                 guard haptic, pressed else { return }
                 AppHaptics.lightTap()
