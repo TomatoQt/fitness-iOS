@@ -13,9 +13,9 @@ struct ExportAllView: View {
 
     var body: some View {
         List {
-            Button("导出 CSV") { export(ext: "csv") }
-            Button("导出 JSON") { export(ext: "json") }
-            Button("导出 Excel (.xlsx)") { exportXLSX() }
+            Button("导出 CSV", action: AppHaptics.action { export(ext: "csv") })
+            Button("导出 JSON", action: AppHaptics.action { export(ext: "json") })
+            Button("导出 Excel (.xlsx)", action: AppHaptics.action(exportXLSX))
         }
         .navigationTitle("导出全部数据")
         .sheet(item: $sharePayload) { payload in
@@ -84,7 +84,7 @@ struct ImportCSVView: View {
     var body: some View {
         List {
             Toggle("跳过重复记录", isOn: $skipDuplicates)
-            Button("选择 CSV 文件…") { showImporter = true }
+            Button("选择 CSV 文件…", action: AppHaptics.action { showImporter = true })
         }
         .navigationTitle("从 CSV 导入")
         .fileImporter(

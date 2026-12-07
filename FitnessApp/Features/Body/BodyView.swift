@@ -70,7 +70,7 @@ struct BodyView: View {
                     if loadError != nil {
                         VStack(alignment: .leading, spacing: 12) {
                             Text("身体数据没有加载出来")
-                            Button("重试", action: refresh)
+                            Button("重试", action: AppHaptics.action(refresh))
                         }
                     } else if rows.isEmpty {
                         HStack(spacing: 8) {
@@ -100,7 +100,10 @@ struct BodyView: View {
                                 }
                             }
                             .swipeActions {
-                                Button("删除", role: .destructive) { delete(row.date) }
+                                Button("删除", role: .destructive) {
+                                    AppHaptics.lightTap()
+                                    delete(row.date)
+                                }
                             }
                         }
                     }

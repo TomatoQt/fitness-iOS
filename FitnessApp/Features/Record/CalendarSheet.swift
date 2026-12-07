@@ -34,7 +34,7 @@ struct CalendarSheet: View {
             .navigationTitle("日历标记")
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("完成") { dismiss() }
+                    Button("完成", action: AppHaptics.action { dismiss() })
                 }
             }
         }

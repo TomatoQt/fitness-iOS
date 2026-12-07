@@ -92,7 +92,7 @@ struct PlanView: View {
                             Text(loadError)
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
-                            Button("重试", action: refresh)
+                            Button("重试", action: AppHaptics.action(refresh))
                         }
                     }
                 }
@@ -122,7 +122,7 @@ struct PlanView: View {
                                 Image(systemName: "chevron.right").foregroundStyle(.tertiary)
                             }
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.appPlain)
                     }
                 }
             }
@@ -151,17 +151,17 @@ struct PlanView: View {
             .alert("新建计划", isPresented: $showCreate) {
                 TextField("名称", text: $namePrompt)
                 Button("取消", role: .cancel) {}
-                Button("创建") { createPlan(copyFrom: nil) }
+                Button("创建", action: AppHaptics.action { createPlan(copyFrom: nil) })
             }
             .alert("复制计划", isPresented: $showCopy) {
                 TextField("新名称", text: $namePrompt)
                 Button("取消", role: .cancel) {}
-                Button("复制") { createPlan(copyFrom: selectedPlanID) }
+                Button("复制", action: AppHaptics.action { createPlan(copyFrom: selectedPlanID) })
             }
             .alert("重命名", isPresented: $showRename) {
                 TextField("名称", text: $namePrompt)
                 Button("取消", role: .cancel) {}
-                Button("保存") { renamePlan() }
+                Button("保存", action: AppHaptics.action(renamePlan))
             }
             .sheet(isPresented: $showCopyWeekdays) {
                 NavigationStack {
@@ -180,10 +180,10 @@ struct PlanView: View {
                     .navigationTitle("复制到其他日")
                     .toolbar {
                         ToolbarItem(placement: .cancellationAction) {
-                            Button("取消") { showCopyWeekdays = false }
+                            Button("取消", action: AppHaptics.action { showCopyWeekdays = false })
                         }
                         ToolbarItem(placement: .confirmationAction) {
-                            Button("复制") {
+                            Button("复制", action: AppHaptics.action {
                                 do {
                                     for day in copyTargets {
                                         week[day] = dayItems
@@ -196,7 +196,7 @@ struct PlanView: View {
                                 } catch {
                                     present("复制失败", error.localizedDescription)
                                 }
-                            }
+                            })
                         }
                     }
                 }
@@ -367,6 +367,7 @@ struct PlanDayEditor: View {
                         }
                         .swipeActions {
                             Button(role: .destructive) {
+                                AppHaptics.lightTap()
                                 items.remove(at: index)
                             } label: { Text("删除") }
                         }
@@ -416,12 +417,12 @@ struct PlanDayEditor: View {
                             .font(.footnote)
                             .foregroundStyle(.red)
                     }
-                    Button("添加") { addItem() }
+                    Button("添加", action: AppHaptics.action(addItem))
                 }
 
                 Section {
-                    Button("设为休息日", role: .destructive, action: onRest)
-                    Button("复制到其他工作日…", action: onCopyToWeekdays)
+                    Button("设为休息日", role: .destructive, action: AppHaptics.action(onRest))
+                    Button("复制到其他工作日…", action: AppHaptics.action(onCopyToWeekdays))
                 }
             }
             .scrollDismissesKeyboard(.immediately)
@@ -429,10 +430,10 @@ struct PlanDayEditor: View {
             .navigationTitle("编辑日程")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("关闭") { dismiss() }
+                    Button("关闭", action: AppHaptics.action { dismiss() })
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("保存", action: commit)
+                    Button("保存", action: AppHaptics.action(commit))
                 }
             }
             .onAppear {
