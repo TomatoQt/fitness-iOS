@@ -1130,14 +1130,11 @@ private struct WeekChartScroll: ViewModifier {
 
     @ViewBuilder func body(content: Content) -> some View {
         if enabled {
+            // 不要再挂 ChartHorizontalPanGate：它在每次 layout 里 BFS 整页视图树，
+            // 并劫持图表内部 UIScrollView 的 pan.delegate，选「容量/计划/肌群」时会卡死或崩溃。
             content
                 .chartScrollableAxes(.horizontal)
                 .chartXVisibleDomain(length: 3600 * 24 * 7 * 8)
-                .background {
-                    ChartHorizontalPanGate()
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .allowsHitTesting(false)
-                }
         } else {
             content
         }
@@ -1306,140 +1303,6 @@ private final class TrendScrubPan: UIPanGestureRecognizer {
     }
 }
 
-/// 只改图表内部那层横向 UIScrollView 的 pan，不碰外层页面 ScrollView。
-private struct ChartHorizontalPanGate: UIViewRepresentable {
-    func makeCoordinator() -> Coordinator {
-        Coordinator()
-    }
-
-    func makeUIView(context: Context) -> GateView {
-        let view = GateView()
-        view.isUserInteractionEnabled = false
-        view.backgroundColor = .clear
-        view.coordinator = context.coordinator
-        return view
-    }
-
-    func updateUIView(_ uiView: GateView, context: Context) {
-        uiView.coordinator = context.coordinator
-        context.coordinator.install(from: uiView)
-    }
-
-    func sizeThatFits(_ proposal: ProposedViewSize, uiView: GateView, context: Context) -> CGSize? {
-        proposal.replacingUnspecifiedDimensions()
-    }
-
-    final class GateView: UIView {
-        weak var coordinator: Coordinator?
-
-        override func didMoveToWindow() {
-            super.didMoveToWindow()
-            coordinator?.install(from: self)
-        }
-
-        override func layoutSubviews() {
-            super.layoutSubviews()
-            coordinator?.install(from: self)
-        }
-    }
-
-    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
-        private weak var scrollView: UIScrollView?
-        private weak var originalDelegate: UIGestureRecognizerDelegate?
-        private var retryScheduled = false
-        private var retries = 0
-
-        func install(from view: UIView) {
-            if let scrollView,
-               scrollView.superview != nil,
-               scrollView.panGestureRecognizer.delegate === self {
-                return
-            }
-            if let scroll = findChartScroll(from: view) {
-                bind(scroll)
-                retries = 0
-                return
-            }
-            guard view.window != nil, !retryScheduled, retries < 6 else { return }
-            retries += 1
-            retryScheduled = true
-            DispatchQueue.main.async { [weak self, weak view] in
-                guard let self, let view else { return }
-                self.retryScheduled = false
-                self.install(from: view)
-            }
-        }
-
-        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
-            if let pan = gestureRecognizer as? UIPanGestureRecognizer, verticalDragDominates(pan) {
-                return false
-            }
-            return originalDelegate?.gestureRecognizerShouldBegin?(gestureRecognizer) ?? true
-        }
-
-        override func responds(to aSelector: Selector!) -> Bool {
-            if super.responds(to: aSelector) { return true }
-            return originalDelegate?.responds(to: aSelector) ?? false
-        }
-
-        override func forwardingTarget(for aSelector: Selector!) -> Any? {
-            if let originalDelegate, originalDelegate.responds(to: aSelector) {
-                return originalDelegate
-            }
-            return super.forwardingTarget(for: aSelector)
-        }
-
-        private func bind(_ scroll: UIScrollView) {
-            let pan = scroll.panGestureRecognizer
-            if pan.delegate !== self {
-                if let existing = pan.delegate, existing !== self {
-                    originalDelegate = existing
-                }
-                pan.delegate = self
-            }
-            scrollView = scroll
-        }
-
-        deinit {
-            guard let scrollView, scrollView.panGestureRecognizer.delegate === self else { return }
-            scrollView.panGestureRecognizer.delegate = originalDelegate
-        }
-
-        private func findChartScroll(from view: UIView) -> UIScrollView? {
-            var node: UIView? = view.superview
-            while let current = node {
-                if let scroll = current as? UIScrollView {
-                    // 走到祖先滚动视图时，只有图表自己的横滑层可以改。页面 ScrollView 在这里停住。
-                    return isHorizontalChartScroll(scroll) ? scroll : nil
-                }
-                if let found = overlappingHorizontalScroll(in: current, anchor: view) {
-                    return found
-                }
-                node = current.superview
-            }
-            return nil
-        }
-
-        private func overlappingHorizontalScroll(in root: UIView, anchor: UIView) -> UIScrollView? {
-            let anchorFrame = anchor.convert(anchor.bounds, to: nil)
-            guard anchorFrame.width > 1, anchorFrame.height > 1 else { return nil }
-            var queue = root.subviews
-            while !queue.isEmpty {
-                let node = queue.removeFirst()
-                if node === anchor { continue }
-                if let scroll = node as? UIScrollView, isHorizontalChartScroll(scroll) {
-                    let frame = scroll.convert(scroll.bounds, to: nil)
-                    if frame.intersects(anchorFrame) {
-                        return scroll
-                    }
-                }
-                queue.append(contentsOf: node.subviews)
-            }
-            return nil
-        }
-    }
-}
-
 private func verticalDragDominates(_ pan: UIPanGestureRecognizer) -> Bool {
     let velocity = pan.velocity(in: pan.view)
     if hypot(velocity.x, velocity.y) > 10 {
@@ -1447,15 +1310,6 @@ private func verticalDragDominates(_ pan: UIPanGestureRecognizer) -> Bool {
     }
     let translation = pan.translation(in: pan.view)
     return abs(translation.y) > abs(translation.x) && hypot(translation.x, translation.y) > 1
-}
-
-private func isHorizontalChartScroll(_ scroll: UIScrollView) -> Bool {
-    let width = scroll.bounds.width
-    let height = scroll.bounds.height
-    guard width > 40, height > 40 else { return false }
-    let extraWidth = scroll.contentSize.width - width
-    let extraHeight = scroll.contentSize.height - height
-    return extraWidth > 8 && extraHeight < 48
 }
 
 private struct BestsSection: View, Equatable {
