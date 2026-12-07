@@ -20,7 +20,7 @@ struct PinnedLiftsSection: View {
                 Text("主项")
                     .font(.headline)
                 Spacer()
-                Button("编辑", action: onEdit)
+                Button("编辑", action: AppHaptics.action(onEdit))
                     .font(.subheadline.weight(.semibold))
             }
             if names.isEmpty {
@@ -32,7 +32,7 @@ struct PinnedLiftsSection: View {
                     Button { onSelect(name) } label: {
                         row(name)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.appPlain)
                 }
             }
             Divider()
@@ -143,15 +143,15 @@ struct PinnedLiftEditor: View {
                         }
                     }
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.appPlain)
             }
             .navigationTitle("编辑主项")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("取消") { dismiss() }
+                    Button("取消", action: AppHaptics.action { dismiss() })
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("完成") { onSave(selected) }
+                    Button("完成", action: AppHaptics.action { onSave(selected) })
                 }
             }
             .alert("先取消一个", isPresented: $showFull) {

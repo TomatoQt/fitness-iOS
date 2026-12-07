@@ -17,20 +17,20 @@ struct BackupView: View {
     var body: some View {
         List {
             Section {
-                Button("完整备份…") { prepareFullBackup() }
-                Button("从完整备份恢复…") { showBackupImporter = true }
+                Button("完整备份…", action: AppHaptics.action(prepareFullBackup))
+                Button("从完整备份恢复…", action: AppHaptics.action { showBackupImporter = true })
             }
 
             Section("备份与目录") {
-                Button("打开数据文件夹说明") {
+                Button("打开数据文件夹说明", action: AppHaptics.action {
                     present("数据目录", "数据库位于：\n\(model.dataDirectory.path)\n\n可在「文件」App 的「我的 iPhone / On My iPhone」中查看应用容器（需通过分享或备份导出访问）。")
-                }
-                Button("打开自动备份说明") {
+                })
+                Button("打开自动备份说明", action: AppHaptics.action {
                     present(
                         "自动备份",
                         "每天第一次启动时自动备份到：\n\(model.backupDirectory.path)\n保留最近 \(BackupService.autoKeep) 份（gym_boy_YYYYMMDD.db）。"
                     )
-                }
+                })
                 if let files = try? FileManager.default.contentsOfDirectory(
                     at: model.backupDirectory,
                     includingPropertiesForKeys: [.contentModificationDateKey]
@@ -51,7 +51,7 @@ struct BackupView: View {
             isPresented: $showRestoreConfirm,
             titleVisibility: .visible
         ) {
-            Button("恢复", role: .destructive) { performRestore() }
+            Button("恢复", role: .destructive, action: AppHaptics.action(performRestore))
             Button("取消", role: .cancel) { pendingRestoreURL = nil }
         }
         .fileExporter(
@@ -160,7 +160,7 @@ struct MoreView: View {
                 }
 
                 Section("工具") {
-                    Button("加载演示数据…", role: .destructive) { showDemoConfirm = true }
+                    Button("加载演示数据…", role: .destructive, action: AppHaptics.action { showDemoConfirm = true })
                 }
 
                 Section("帮助") {
@@ -180,7 +180,7 @@ struct MoreView: View {
                 isPresented: $showDemoConfirm,
                 titleVisibility: .visible
             ) {
-                Button("加载演示数据", role: .destructive) { loadDemo() }
+                Button("加载演示数据", role: .destructive, action: AppHaptics.action(loadDemo))
                 Button("取消", role: .cancel) {}
             }
             .alert(alertTitle, isPresented: $showAlert) {

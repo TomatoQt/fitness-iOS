@@ -27,7 +27,7 @@ struct ExerciseManagerView: View {
                     VStack(alignment: .leading, spacing: 12) {
                         Text("动作库没有加载出来")
                         Text(loadError).font(.caption).foregroundStyle(.secondary)
-                        Button("重试", action: refresh)
+                        Button("重试", action: AppHaptics.action(refresh))
                     }
                 }
             }
@@ -60,7 +60,7 @@ struct ExerciseManagerView: View {
                                 .padding(.vertical, 6)
                                 .background(incrementText == formatWeight(value) ? Color.accentColor.opacity(0.2) : Color(.tertiarySystemFill))
                                 .clipShape(RoundedRectangle(cornerRadius: 8))
-                                .buttonStyle(.plain)
+                                .buttonStyle(.appPlain)
                         }
                     }
                 }
@@ -76,10 +76,10 @@ struct ExerciseManagerView: View {
                 }
                 HStack {
                     if editingName != nil {
-                        Button("取消") { resetForm() }
+                        Button("取消", action: AppHaptics.action(resetForm))
                     }
                     Spacer()
-                    Button(editingName == nil ? "添加" : "保存") { save() }
+                    Button(editingName == nil ? "添加" : "保存", action: AppHaptics.action(save))
                         .buttonStyle(.borderedProminent)
                 }
             }
@@ -108,9 +108,12 @@ struct ExerciseManagerView: View {
                             }
                         }
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.appPlain)
                     .swipeActions {
-                        Button("删除", role: .destructive) { delete(item.name) }
+                        Button("删除", role: .destructive) {
+                            AppHaptics.lightTap()
+                            delete(item.name)
+                        }
                     }
                 }
             }
@@ -126,6 +129,7 @@ struct ExerciseManagerView: View {
             titleVisibility: .visible
         ) {
             Button("合并到已有动作", role: .destructive) {
+                AppHaptics.lightTap()
                 if let pending = pendingMerge {
                     performUpdate(pending, merge: true)
                 }

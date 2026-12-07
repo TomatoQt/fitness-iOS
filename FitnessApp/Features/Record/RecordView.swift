@@ -37,7 +37,7 @@ struct RecordView: View {
                     if loadError != nil {
                         VStack(alignment: .leading, spacing: 12) {
                             Text("训练记录没有加载出来")
-                            Button("重试", action: reload)
+                            Button("重试", action: AppHaptics.action(reload))
                         }
                         .notebookCard(emphasized: true)
                     } else if let session {
@@ -93,6 +93,7 @@ struct RecordView: View {
                 titleVisibility: .visible
             ) {
                 Button("删除", role: .destructive) {
+                    AppHaptics.lightTap()
                     if let name = confirmDelete { deleteToday(name) }
                 }
                 Button("取消", role: .cancel) {}
@@ -175,7 +176,7 @@ struct RecordView: View {
                             .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
                     }
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.appPlain)
         }
     }
 
@@ -187,25 +188,25 @@ struct RecordView: View {
                 Image(systemName: "chevron.left")
                     .frame(width: 36, height: 36)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.appPlain)
             .accessibilityLabel("前一天")
             Button { showCalendar = true } label: {
                 Text(dateISO)
                     .font(.subheadline.weight(.semibold).monospacedDigit())
                     .frame(maxWidth: .infinity)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.appPlain)
             Button {
                 selectedDate = Calendar.current.date(byAdding: .day, value: 1, to: selectedDate)!
             } label: {
                 Image(systemName: "chevron.right")
                     .frame(width: 36, height: 36)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.appPlain)
             .accessibilityLabel("后一天")
             Button("今天") { selectedDate = Date() }
                 .font(.subheadline.weight(.semibold))
-                .buttonStyle(.plain)
+                .buttonStyle(.appPlain)
         }
         .padding(.horizontal, 6)
         .padding(.vertical, 2)
@@ -250,7 +251,7 @@ struct RecordView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.appPlain)
             }
             if open {
                 VStack(alignment: .leading, spacing: 10) {
@@ -356,15 +357,15 @@ struct RecordView: View {
             NoteLabeledRow(label: card.isBodyweight ? "附加重量" : "重量") {
                 HStack(spacing: 6) {
                     Button("−") { stepWeight(card, by: -1) }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.appPlain)
                     TextField("kg", text: draft.weight)
-                        .keyboardType(.numbersAndPunctuation)
+                        .keyboardType(.decimalPad)
                         .multilineTextAlignment(.trailing)
                         .frame(minWidth: 56)
                     Text("kg")
                         .foregroundStyle(.secondary)
                     Button("+") { stepWeight(card, by: 1) }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.appPlain)
                 }
                 .noteValueChip()
             }
@@ -376,20 +377,49 @@ struct RecordView: View {
                     .frame(maxWidth: .infinity, alignment: .trailing)
             }
             NoteLabeledRow(label: "次数") {
-                TextField("次", text: draft.reps)
-                    .keyboardType(.numberPad)
-                    .multilineTextAlignment(.trailing)
-                    .frame(minWidth: 56)
-                    .noteValueChip()
+                HStack(spacing: 6) {
+                    TextField("次", text: draft.reps)
+                        .keyboardType(.numberPad)
+                        .multilineTextAlignment(.trailing)
+                        .frame(minWidth: 40)
+                        .noteValueChip()
+                    ForEach([5, 6, 8, 10, 12], id: \.self) { value in
+                        quickPickButton(
+                            title: "\(value)",
+                            selected: Int(draft.wrappedValue.reps) == value
+                        ) {
+                            draft.wrappedValue.reps = String(value)
+                        }
+                    }
+                }
             }
             NoteLabeledRow(label: "记几组") {
-                TextField("1", text: draft.count)
-                    .keyboardType(.numberPad)
-                    .multilineTextAlignment(.trailing)
-                    .frame(minWidth: 56)
-                    .noteValueChip()
+                HStack(spacing: 6) {
+                    TextField("1", text: draft.count)
+                        .keyboardType(.numberPad)
+                        .multilineTextAlignment(.trailing)
+                        .frame(minWidth: 40)
+                        .noteValueChip()
+                    ForEach([4, 5], id: \.self) { value in
+                        quickPickButton(
+                            title: "\(value)",
+                            selected: Int(draft.wrappedValue.count) == value
+                        ) {
+                            draft.wrappedValue.count = String(value)
+                        }
+                    }
+                }
             }
-            NoteLabeledRow(label: "RIR") {
+            HStack(alignment: .center, spacing: 12) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("RIR")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                    Text("离力竭还剩几下")
+                        .font(.caption2)
+                        .foregroundStyle(.tertiary)
+                }
+                Spacer(minLength: 8)
                 HStack(spacing: 6) {
                     ForEach([nil] + (0...5).map(Optional.init), id: \.self) { value in
                         let selected = draft.wrappedValue.rir == value
@@ -407,29 +437,41 @@ struct RecordView: View {
                             RoundedRectangle(cornerRadius: 8, style: .continuous)
                                 .fill(selected ? Color.accentColor.opacity(0.22) : Color(.tertiarySystemFill))
                         )
-                        .buttonStyle(.plain)
+                        .buttonStyle(.appPlain)
                     }
                 }
             }
             HStack(spacing: 8) {
                 Button {
-                    draft.wrappedValue.warmup.toggle()
+                    log(card, asWarmup: true)
                 } label: {
                     Text("热身")
                         .noteCapsule(selected: draft.wrappedValue.warmup, expands: true)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.appPlain)
                 .frame(maxWidth: .infinity)
                 Button {
-                    log(card)
+                    log(card, asWarmup: false)
                 } label: {
                     Text("记一组")
                         .noteCapsule(prominent: true, expands: true)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.appPlain)
                 .frame(maxWidth: .infinity)
             }
         }
+    }
+
+    private func quickPickButton(title: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button(title, action: action)
+            .font(.caption.weight(.semibold))
+            .padding(.horizontal, 8)
+            .padding(.vertical, 6)
+            .background(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(selected ? Color.accentColor.opacity(0.22) : Color(.tertiarySystemFill))
+            )
+            .buttonStyle(.appPlain)
     }
 
     private func cardMeta(_ card: SessionCard, planned: Bool) -> String {
@@ -483,24 +525,24 @@ struct RecordView: View {
         drafts[card.exercise]?.weight = formatWeight(next)
     }
 
-    private func log(_ card: SessionCard) {
+    private func log(_ card: SessionCard, asWarmup: Bool) {
         let draft = drafts[card.exercise] ?? SetDraft()
         guard let reps = Int(draft.reps), reps > 0 else {
             present("提示", "请输入有效次数")
             return
         }
         let weight = Double(draft.weight.trimmingCharacters(in: .whitespaces)) ?? 0
-        let count = max(1, Int(draft.count) ?? 1)
+        let count = asWarmup ? 1 : max(1, Int(draft.count) ?? 1)
         let sets = (0..<count).map { _ in
-            SetEntry(reps: reps, weight: weight, isWarmup: draft.warmup, rir: draft.rir)
+            SetEntry(reps: reps, weight: weight, isWarmup: asWarmup, rir: draft.rir)
         }
         do {
             let result = try model.training.append(on: dateISO, exercise: card.exercise, sets: sets)
             drafts[card.exercise]?.count = "1"
             drafts[card.exercise]?.warmup = false
             startRest()
-            model.didChange(.training, message: "已记下 \(card.exercise)")
-            if draft.warmup == false && !result.personalRecords.isEmpty {
+            model.didChange(.training, message: asWarmup ? "已记下热身组" : "已记下 \(card.exercise)")
+            if !asWarmup && !result.personalRecords.isEmpty {
                 prHits = result.personalRecords
                 showPR = true
             }

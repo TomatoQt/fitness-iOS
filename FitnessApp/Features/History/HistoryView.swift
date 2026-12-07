@@ -45,7 +45,7 @@ struct HistoryView: View {
                     Section {
                         VStack(alignment: .leading, spacing: 12) {
                             Text("历史没有加载出来")
-                            Button("重试", action: refresh)
+                            Button("重试", action: AppHaptics.action(refresh))
                         }
                     }
                 } else if records.isEmpty {
@@ -75,10 +75,16 @@ struct HistoryView: View {
                                             .foregroundStyle(.secondary)
                                     }
                                 }
-                                .buttonStyle(.plain)
+                                .buttonStyle(.appPlain)
                                 .swipeActions {
-                                    Button("编辑") { model.openRecord(date: record.trainDate, exercise: record.exercise) }
-                                    Button("删除", role: .destructive) { delete(record.id) }
+                                    Button("编辑") {
+                                        AppHaptics.lightTap()
+                                        model.openRecord(date: record.trainDate, exercise: record.exercise)
+                                    }
+                                    Button("删除", role: .destructive) {
+                                        AppHaptics.lightTap()
+                                        delete(record.id)
+                                    }
                                 }
                             }
                         } header: {
@@ -98,11 +104,11 @@ struct HistoryView: View {
             .sensoryFeedback(.warning, trigger: deleteFeedback)
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
-                    Button("导出筛选") { showExportPicker = true }
+                    Button("导出筛选", action: AppHaptics.action { showExportPicker = true })
                         .disabled(records.isEmpty)
                         .confirmationDialog("导出格式", isPresented: $showExportPicker) {
-                            Button("CSV") { exportFiltered(ext: "csv") }
-                            Button("JSON") { exportFiltered(ext: "json") }
+                            Button("CSV", action: AppHaptics.action { exportFiltered(ext: "csv") })
+                            Button("JSON", action: AppHaptics.action { exportFiltered(ext: "json") })
                             Button("取消", role: .cancel) {}
                         }
                 }

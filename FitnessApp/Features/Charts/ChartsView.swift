@@ -84,7 +84,7 @@ struct ChartsView: View {
                     if trainingFailed {
                         VStack(alignment: .leading, spacing: 12) {
                             Text("图表没有加载出来")
-                            Button("重试", action: reloadTraining)
+                            Button("重试", action: AppHaptics.action(reloadTraining))
                         }
                         .surfaceCard()
                         .padding(.horizontal)
@@ -141,7 +141,7 @@ struct ChartsView: View {
                         .surfaceCard()
                         .transaction { $0.disablesAnimations = true }
                         if kind == .body && bodyFailed {
-                            Button("重试", action: reloadBody)
+                            Button("重试", action: AppHaptics.action(reloadBody))
                                 .padding(.horizontal, 4)
                         }
                         if kind == .trend {
@@ -433,7 +433,7 @@ private struct RangeSegmentBar: View, Equatable {
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.appPlain(haptic: false))
                 .accessibilityLabel(option)
                 .accessibilityAddTraits(thumbIndex == index ? .isSelected : [])
             }
@@ -505,7 +505,7 @@ private struct ChartFilterBar: View, Equatable {
                                 .foregroundStyle(selected ? Color.white : Color.primary)
                                 .background(selected ? Color.accentColor : Color(.tertiarySystemFill), in: Capsule())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.appPlain(haptic: false))
                         .accessibilityLabel(item.rawValue)
                         .accessibilityAddTraits(selected ? .isSelected : [])
                     }

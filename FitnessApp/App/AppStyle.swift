@@ -4,6 +4,7 @@ import UIKit
 
 enum AppConstants {
     static let rangeOptions: [(String, Int?)] = [
+        ("最近7天", 7),
         ("最近30天", 30),
         ("最近90天", 90),
         ("最近半年", 182),
@@ -13,6 +14,7 @@ enum AppConstants {
 
     static func rangeShortLabel(_ option: String) -> String {
         switch option {
+        case "最近7天": return "7天"
         case "最近30天": return "30天"
         case "最近90天": return "90天"
         case "最近半年": return "半年"
@@ -166,7 +168,7 @@ struct FilterMenuChip<Value: Hashable>: View {
         } label: {
             FilterChipFace(caption: caption, value: currentTitle)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.appPlain)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background {
             DrawerAnchor(
@@ -197,7 +199,7 @@ struct FilterMenuChip<Value: Hashable>: View {
                                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                                 .contentShape(Rectangle())
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(.appPlain)
                             if index < choices.count - 1 {
                                 Divider().padding(.leading, 12)
                             }
@@ -228,7 +230,7 @@ struct DateFilterChip: View {
         } label: {
             FilterChipFace(caption: caption, value: title)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.appPlain)
         .background {
             DrawerAnchor(isPresented: $isOpen, preferredHeight: 456, hugContent: true, bottomInset: 12) {
                 VStack(spacing: 8) {
@@ -574,6 +576,44 @@ private extension Notification.Name {
     static let filterDrawerOpened = Notification.Name("filterDrawerOpened")
 }
 
+/// Soft impact for everyday taps. Prefer wiring this through shared `ButtonStyle`s.
+enum AppHaptics {
+    private static let soft = UIImpactFeedbackGenerator(style: .soft)
+
+    static func lightTap() {
+        soft.prepare()
+        soft.impactOccurred(intensity: 0.4)
+    }
+
+    static func action(_ work: @escaping () -> Void) -> () -> Void {
+        {
+            lightTap()
+            work()
+        }
+    }
+}
+
+/// Drop-in replacement for `.plain` that keeps the same look and adds a light tap.
+struct AppPlainButtonStyle: ButtonStyle {
+    var haptic: Bool = true
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .onChange(of: configuration.isPressed) { _, pressed in
+                guard haptic, pressed else { return }
+                AppHaptics.lightTap()
+            }
+    }
+}
+
+extension ButtonStyle where Self == AppPlainButtonStyle {
+    static var appPlain: AppPlainButtonStyle { AppPlainButtonStyle() }
+
+    static func appPlain(haptic: Bool) -> AppPlainButtonStyle {
+        AppPlainButtonStyle(haptic: haptic)
+    }
+}
+
 struct AppFilledButtonStyle: ButtonStyle {
     var prominent: Bool
     var expands: Bool = true
@@ -599,6 +639,10 @@ private struct AppFilledButtonBody: View {
             .foregroundStyle(prominent ? Color.white : Color.primary)
             .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             .opacity(isEnabled ? (configuration.isPressed ? 0.75 : 1) : 0.45)
+            .onChange(of: configuration.isPressed) { _, pressed in
+                guard isEnabled, pressed else { return }
+                AppHaptics.lightTap()
+            }
     }
 }
 
@@ -627,5 +671,9 @@ private struct AppTextButtonBody: View {
                     .fill(Color(.tertiarySystemFill))
             }
             .opacity(isEnabled ? (configuration.isPressed ? 0.7 : 1) : 0.4)
+            .onChange(of: configuration.isPressed) { _, pressed in
+                guard isEnabled, pressed else { return }
+                AppHaptics.lightTap()
+            }
     }
 }

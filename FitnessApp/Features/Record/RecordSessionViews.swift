@@ -39,7 +39,7 @@ struct RestTimerBar: View {
             .padding(.horizontal, 10)
             .padding(.vertical, 6)
             .background(Color(.tertiarySystemFill), in: Capsule())
-            .buttonStyle(.plain)
+            .buttonStyle(.appPlain)
     }
 
     private func clock(_ seconds: Int) -> String {
@@ -62,6 +62,7 @@ struct AddExerciseSheet: View {
                         Section(category) {
                             ForEach(items, id: \.name) { item in
                                 Button(item.name) {
+                                    AppHaptics.lightTap()
                                     onPick(item.name)
                                     dismiss()
                                 }
@@ -74,7 +75,7 @@ struct AddExerciseSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("取消") { dismiss() }
+                    Button("取消", action: AppHaptics.action { dismiss() })
                 }
             }
         }
@@ -109,6 +110,7 @@ struct NoteSwipeRow<Content: View>: View {
             .offset(x: offset)
             .background(alignment: .trailing) {
                 Button(title, role: .destructive) {
+                    AppHaptics.lightTap()
                     withAnimation(.snappy) { offset = 0 }
                     action()
                 }
