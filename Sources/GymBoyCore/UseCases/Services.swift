@@ -145,13 +145,21 @@ public struct TrainingLog {
 
     @discardableResult
     public func append(on date: String, exercise: String, sets: [SetEntry]) throws -> LoggedSetResult {
+        let date = try DateISO.validate(date)
+        let before = try database.getRecords(exercise: exercise, start: date, end: date)
+        let previous: [String: Double] = [
+            "最大重量": before.map(\.maxWeight).max() ?? 0,
+            "估算1RM": before.map(\.best1RM).max() ?? 0,
+        ]
         let id = try database.appendSets(on: date, exercise: exercise, sets: sets)
         guard let saved = try database.getRecord(id) else {
             throw GymBoyError.message("保存后未能读回记录")
         }
         let history = try database.getRecords(exercise: exercise)
         let hits = sets.contains(where: { !$0.isWarmup })
-            ? newRecords(record: saved, history: history)
+            ? newRecords(record: saved, history: history).filter {
+                $0.value > (previous[$0.label] ?? 0) + 1e-9
+            }
             : []
         return LoggedSetResult(personalRecords: hits)
     }

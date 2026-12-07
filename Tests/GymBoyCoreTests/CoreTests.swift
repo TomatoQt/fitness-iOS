@@ -751,3 +751,48 @@ final class SetGroupingTests: XCTestCase {
         ])
     }
 }
+
+final class TrainingLogPRTests: XCTestCase {
+    var db: Database!
+    var training: TrainingLog!
+
+    override func setUpWithError() throws {
+        db = try Database(path: ":memory:")
+        training = TrainingLog(database: db)
+        try db.saveRecord(
+            "2026-11-01",
+            exercise: "杠铃卧推",
+            sets: [SetEntry(reps: 5, weight: 100)]
+        )
+    }
+
+    override func tearDown() {
+        db?.close()
+        db = nil
+        training = nil
+    }
+
+    func testAppendReportsPROnlyWhenMetricsNewlyImprove() throws {
+        let first = try training.append(
+            on: "2026-11-08",
+            exercise: "杠铃卧推",
+            sets: [SetEntry(reps: 5, weight: 110)]
+        )
+        XCTAssertFalse(first.personalRecords.isEmpty)
+
+        let sameWeight = try training.append(
+            on: "2026-11-08",
+            exercise: "杠铃卧推",
+            sets: [SetEntry(reps: 5, weight: 110)]
+        )
+        XCTAssertTrue(sameWeight.personalRecords.isEmpty)
+
+        let heavier = try training.append(
+            on: "2026-11-08",
+            exercise: "杠铃卧推",
+            sets: [SetEntry(reps: 5, weight: 115)]
+        )
+        XCTAssertFalse(heavier.personalRecords.isEmpty)
+        XCTAssertTrue(heavier.personalRecords.contains { $0.label == "最大重量" })
+    }
+}
