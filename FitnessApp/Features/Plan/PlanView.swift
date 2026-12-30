@@ -372,6 +372,10 @@ struct PlanDayEditor: View {
                             } label: { Text("删除") }
                         }
                     }
+                    .onDelete { offsets in
+                        AppHaptics.lightTap()
+                        items.remove(atOffsets: offsets)
+                    }
                     .onMove { source, dest in
                         items.move(fromOffsets: source, toOffset: dest)
                     }
